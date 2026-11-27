@@ -52,9 +52,9 @@ final class Prefs {
     static void rumbleDefault(Context c, boolean on) { of(c).edit().putBoolean("rumble", on).commit(); }
     static boolean rumble(Context c, String titleId) { return of(c).getBoolean(gameKey("rumble", titleId), rumble(c)); }
     static void rumble(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("rumble", titleId), on).commit(); }
-    /** Game settings › Controls › Controller motion: a gamepad's own gyro as the player's six-axis sensor (DM_PAD_MOTION, on by default). Off: the phone's sensors stay player 1's,
-     *  for a grip whose pad advertises a gyroscope it does not have (its zeroes or its other frame took the aim from the clamp-held phone) */
-    static boolean padMotion(Context c, String titleId) { return of(c).getBoolean(gameKey("pad_motion", titleId), true); }
+    /** Game settings › Controls › Controller motion: a gamepad's own gyro as the player's six-axis sensor (DM_PAD_MOTION, off by default: the phone's sensors drive player 1,
+     *  which is the steady source for a phone clamped in a grip whose pad advertises a gyroscope it does not have, or one in another frame). On: a real controller's gyro wins */
+    static boolean padMotion(Context c, String titleId) { return of(c).getBoolean(gameKey("pad_motion", titleId), false); }
     static void padMotion(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("pad_motion", titleId), on).commit(); }
     /** Use fast cores (Native.pinThreads): the main screen's default (off: not measured yet, and it may work against the ADPF hint session of vka_perf.c), then each game's own */
     static boolean pinThreads(Context c) { return of(c).getBoolean("pin_threads", false); }
