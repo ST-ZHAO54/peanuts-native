@@ -409,6 +409,9 @@ static int env_off(const char *n) { const char *e = getenv(n); return e && !strc
 static int pad_motion_off(void) { static int off = -1; if (off < 0) off = env_off("DM_MOTION") || env_off("DM_PAD_MOTION"); return off; }
 bool nxhost_input_motion(int device, const float acc[3], const float gyro[3]) {
     if (pad_motion_off()) return false;
+    // PEANUTS: an Android pad that advertises both sensors but has no IMU sends zeroes (a clamp grip: its Motion Sensors report nothing), and those zeroes took player 1's
+    // six-axis sensor away from the phone. A sample of all zeroes is no motion: keep listening, feed nothing, so the phone stays player 1 until real samples arrive
+    if (!acc[0] && !acc[1] && !acc[2] && !gyro[0] && !gyro[1] && !gyro[2]) return true;
     pthread_mutex_lock(&g_mu);
     int p = pad_slot_of(&g_slots, owner(device));
     if (p >= 0 && !g_held) {

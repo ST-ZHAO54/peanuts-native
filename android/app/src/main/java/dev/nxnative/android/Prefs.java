@@ -52,6 +52,10 @@ final class Prefs {
     static void rumbleDefault(Context c, boolean on) { of(c).edit().putBoolean("rumble", on).commit(); }
     static boolean rumble(Context c, String titleId) { return of(c).getBoolean(gameKey("rumble", titleId), rumble(c)); }
     static void rumble(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("rumble", titleId), on).commit(); }
+    /** Game settings › Controls › Controller motion: a gamepad's own gyro as the player's six-axis sensor (DM_PAD_MOTION, on by default). Off: the phone's sensors stay player 1's,
+     *  for a grip whose pad advertises a gyroscope it does not have (its zeroes or its other frame took the aim from the clamp-held phone) */
+    static boolean padMotion(Context c, String titleId) { return of(c).getBoolean(gameKey("pad_motion", titleId), true); }
+    static void padMotion(Context c, String titleId, boolean on) { of(c).edit().putBoolean(gameKey("pad_motion", titleId), on).commit(); }
     /** Use fast cores (Native.pinThreads): the main screen's default (off: not measured yet, and it may work against the ADPF hint session of vka_perf.c), then each game's own */
     static boolean pinThreads(Context c) { return of(c).getBoolean("pin_threads", false); }
     static void pinThreadsDefault(Context c, boolean on) { of(c).edit().putBoolean("pin_threads", on).commit(); }
@@ -538,10 +542,11 @@ final class Prefs {
 
     /** Pause on return (per game, on by default): the game's screen coming back from the background shows it paused, suspended until a tap (GameActivity.onStart) */
     /** Game settings › Controls › Motion sensitivity: how far the phone's gyro turns the game's aim, a step of MOTION_PCT (100 % = the real turn, as on a console); DM_MOTION_SENS, always
-     *  passed (default 50 %: a held phone is heavier and less steady than a Switch); stored as the percentage, so the steps can change */
+     *  passed (default 100 %: a phone clamped in a grip is held like the console, and a smaller turn than the console's is what players reported as not aiming like it); stored as the
+     *  percentage, so the steps can change */
     static final int[] MOTION_PCT = {10, 20, 30, 40, 50, 60, 75, 100, 125, 150};
     static final String[] MOTION_NAMES = {"10%", "20%", "30%", "40%", "50%", "60%", "75%", "100%", "125%", "150%"};
-    static final int MOTION_DEFAULT = 4;
+    static final int MOTION_DEFAULT = 7;
     static boolean ownMotionSens(Context c, String titleId) { return of(c).contains(gameKey("motion_pct", titleId)); }
     static int motionSens(Context c, String titleId) {
         int pct = of(c).getInt(gameKey("motion_pct", titleId), MOTION_PCT[MOTION_DEFAULT]);

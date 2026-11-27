@@ -1129,6 +1129,9 @@ void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (bat
 // decides between its 20 and 30 fps: in one live session (CPU capped at 2.23 GHz) 85 % of the frames at 30 fps with the floor at 100, 0-16 % at 70 or with the
 // driver's governor. The cost is power while a frame's GPU work runs; a lower floor or 0 gives it back
 // A hint is the queue's state until changed; the kernel takes the highest of all queues' floors
+// PEANUTS: the default is 3 (the demand floor below), not 0: a fixed floor held the GPU at its highest clock every frame, and on a game whose GPU work is a small part of its
+// frame (The Legend of Zelda: Breath of the Wild 1.9.0 on the SM8850 phone: 4-5 ms of GPU work in a 33 ms frame) that was power spent for no frame. DM_VK_GPU_FLOOR_AUTO=0
+// gives the fixed floor back, 2 the fixed tail floor, and 1 the span-based one
 // DM_VK_GPU_FLOOR_AUTO=1 (live; default 0 = the fixed floor): the floor follows what the frame needs, between 0 and DM_VK_GPU_FLOOR. Each frame's span from the start of the replay's
 // recording of its first submission to the GPU end of its last (vka_exec.c, vka_floor_span: recording plus the GPU tail) is held against the period the frame aims at: the game's
 // shortest period (vka_floor_period_ns), not the period it presents at now. Over the last 30 frames: the 90th percentile within 2 ms of the period raises the floor a step (within
@@ -1312,22 +1315,46 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // every such submission handed over has completed. A submission is counted when its span op is posted (vka_floor_tail_add) and the count is given back by that op on
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 0) : -1; }
+static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 3) : -1; }
+uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
+// PEANUTS: DM_VK_GPU_FLOOR_AUTO=3 (the default): the tail floor's level follows the GPU's own work instead of being held at DM_VK_GPU_FLOOR for every submission. Each frame's
+// GPU busy time (mtl_gpu_ms: its submissions' timestamps) is held against the period the frame aims at (vka_floor_period_ns), over the last 30 frames: a p90 over 70 % of it
+// raises the level a step, and one under 35 % for 60 frames since the last change lowers it a step, down to 0 (the driver's governor). A game whose GPU finishes in 1-5 ms of a
+// 33 ms frame then stops holding the highest clock through every submission; a GPU-bound one climbs back to DM_VK_GPU_FLOOR within a few windows
+static int floor_demand(int top, uint64_t f) {
+    static int cur = -1; static uint64_t last_f, changed_f;
+    if (cur < 0 || cur > top) cur = top;
+    if (f == last_f) return cur;
+    last_f = f;
+    uint64_t v[30]; int n = 0;
+    for (uint64_t g = f > 10 ? f - 10 : 0; g > 0 && g + 40 > f && n < 30; g--) { double gm = mtl_gpu_ms(g); if (gm > 0) v[n++] = (uint64_t)(gm * 1000.0); }
+    if (n < 20) return cur;   // no GPU times yet (a driver or build without them): the old fixed tail floor
+    qsort(v, n, sizeof *v, cmp_u64);
+    double p90 = v[n * 9 / 10] / 1000.0, per = vka_floor_period_ns() / 1e6;
+    int was = cur;
+    if (p90 > per * 0.70) cur = cur + 25 > top ? top : cur + 25;
+    else if (p90 < per * 0.35 && f - changed_f >= 60) cur = cur - 25 < 0 ? 0 : cur - 25;
+    if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor (demand) %d -> %d %%: frame %llu, GPU p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per); }
+    g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
+    return cur;
+}
+static int floor_tail_level(void) { int top = floor_top(); return floor_mode() == 3 ? floor_demand(top, vka_frame()) : top; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
 // the game could run at. Before 2026-11-05 there was no floor at all there: on Turnip DKB stayed at 20 fps with 33-36 ms of GPU time a frame, as the system driver did with
 // DM_VK_GPU_FLOOR=0. It has no level: DM_VK_GPU_FLOOR > 0 turns it on, 0 off, as does DM_VK_GPU_FLOOR_ADPF=0 (live); DM_VK_ADPF_SPAN set explicitly decides the reports. On the Adreno 840 with Turnip it did not raise the GPU clock (282-646 MHz, mean 380; 2026-11-05)
 int vka_floor_adpf(void) { return !V.perf_hint && !g_kg_n && floor_top() > 0 && VKA_ENV("DM_VK_GPU_FLOOR_ADPF", 1); }
-int vka_floor_tail_add(void) { if (floor_mode() != 2) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
-void vka_floor_commit(int counted) { if (counted) floor_set_(floor_top(), 1, 0); }   // before that submission is handed to the queue
+int vka_floor_tail_add(void) { int m = floor_mode(); if (m != 2 && m != 3) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
+void vka_floor_commit(int counted) { if (counted) floor_set_(floor_tail_level(), 1, 0); }   // before that submission is handed to the queue
 void vka_floor_done(int counted) {     // the completion thread, that submission done
     if (!counted) return;
     atomic_fetch_sub(&g_tail_n, 1);
-    if (floor_mode() == 2) floor_set_(floor_top(), 1, 0);
+    int m = floor_mode();
+    if (m == 2 || m == 3) floor_set_(floor_tail_level(), 1, 0);
 }
 void vka_gpu_floor(void) {
-    int mode = floor_mode(); if (mode < 0 || mode == 2) return;
+    int mode = floor_mode(); if (mode < 0 || mode == 2 || mode == 3) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();

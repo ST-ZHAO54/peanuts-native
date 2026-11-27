@@ -698,12 +698,12 @@ static int shaking(uint64_t t) { return t >= atomic_load(&g_shake_t0) && t < ato
 enum { MOTION_STALE_NS = 300000000 };
 // PEANUTS: hist: the last MOTION_HIST samples with their times (hist_n of them, the newest at hist_w - 1), for the history a game reads (motion_live_hist, six_states)
 enum { MOTION_HIST = 64 };
-typedef struct { pthread_mutex_t mu; motion_state st; uint64_t last_ns, received_ns, logged; struct { motion_state st; uint64_t t; } hist[MOTION_HIST]; uint32_t hist_w, hist_n; } live_motion;
+typedef struct { pthread_mutex_t mu; motion_state st; uint64_t last_ns, received_ns, logged; float lpf[3]; int lpf_n; struct { motion_state st; uint64_t t; } hist[MOTION_HIST]; uint32_t hist_w, hist_n; } live_motion;
 static live_motion g_motion[DM_PLAYERS] = {[0 ... DM_PLAYERS - 1] = {.mu = PTHREAD_MUTEX_INITIALIZER}};
 static live_motion g_hid_motion[DM_PLAYERS] = {[0 ... DM_PLAYERS - 1] = {.mu = PTHREAD_MUTEX_INITIALIZER}};
 static live_motion g_phone_motion = {.mu = PTHREAD_MUTEX_INITIALIZER};
 static pthread_once_t g_motion_once = PTHREAD_ONCE_INIT;
-static motion_map g_motion_map; static float g_motion_gain = 0.5f, g_motion_dz = -1; static _Atomic float g_motion_sens = 1; static int g_motion_off, g_motion_log, g_phone_mode;
+static motion_map g_motion_map; static float g_motion_gain = 0.5f, g_motion_dz = -1; static float g_motion_smooth; static _Atomic float g_motion_sens = 1; static int g_motion_off, g_motion_log, g_phone_mode;
 static void motion_env(void) {
     const char *e = getenv("DM_MOTION"); g_motion_off = e && !atoi(e);
     if (!motion_map_parse(&g_motion_map, getenv("DM_MOTION_AXES"))) LOG("[hid] DM_MOTION_AXES='%s' is not like \"x,-z,y\": using x,y,z", getenv("DM_MOTION_AXES"));
@@ -711,6 +711,7 @@ static void motion_env(void) {
     if ((e = getenv("DM_MOTION_GAIN"))) g_motion_gain = (float)atof(e);
     if ((e = getenv("DM_MOTION_SENS")) && atof(e) > 0) atomic_store(&g_motion_sens, (float)atof(e));
     if ((e = getenv("DM_MOTION_DEADZONE")) && atof(e) >= 0) g_motion_dz = (float)(atof(e) * M_PI / 180);   // degrees / s
+    if ((e = getenv("DM_MOTION_SMOOTH")) && atof(e) > 0) g_motion_smooth = (float)(atof(e) / 1000);   // ms
     g_motion_log = (e = getenv("DM_MOTION_LOG")) && atoi(e);
     e = getenv("DM_PHONE_MOTION"); g_phone_mode = !e || !strcmp(e, "auto") ? -1 : !!atoi(e);
 }
@@ -723,10 +724,20 @@ static void motion_set(int p, const float acc[3], const float rot[3], int source
     uint64_t now = now_ns(), t = sample_ns ? sample_ns : now;
     if (!t || t > now || now - t > MOTION_STALE_NS) return;
     pthread_mutex_lock(&m->mu);
-    if (!m->last_ns || now - m->received_ns > MOTION_STALE_NS) { motion_reset(&m->st); m->last_ns = 0; m->hist_n = 0; /* PEANUTS: the history starts again too */ }
+    if (!m->last_ns || now - m->received_ns > MOTION_STALE_NS) { motion_reset(&m->st); m->last_ns = 0; m->hist_n = 0; m->lpf_n = 0; /* PEANUTS: the history and the low-pass start again too */ }
     if (m->last_ns && t <= m->last_ns) { pthread_mutex_unlock(&m->mu); return; }
     float dt = m->last_ns && t > m->last_ns ? (float)((double)(t - m->last_ns) / 1e9) : 0;
     float rs[3] = {rot[0], rot[1], rot[2]};
+    // PEANUTS: the phone's gyro at 200 Hz carries its own noise and the hand's tremor (2-4 degrees a second at rest), which a game reads as aim shake; a first-order low-pass
+    // over DM_MOTION_SMOOTH milliseconds (the launcher passes 20; 0 = off) matches the console IMU's own filtering. Each sample's weight is dt / (tau + dt), so the filter holds
+    // its time constant whatever the sensor's spacing
+    if (source == 1 && g_motion_smooth > 0) {
+        if (!m->lpf_n) { memcpy(m->lpf, rs, sizeof m->lpf); m->lpf_n = 1; }
+        else {
+            float a = dt > 0 ? dt / (g_motion_smooth + dt) : 1; if (a > 1) a = 1;
+            for (int i = 0; i < 3; i++) { m->lpf[i] += a * (rs[i] - m->lpf[i]); rs[i] = m->lpf[i]; }
+        }
+    }
     motion_shape(rs, source == 1 ? atomic_load(&g_motion_sens) : 1, g_motion_dz >= 0 ? g_motion_dz : source == 1 ? 0.5f * (float)M_PI / 180 : 0);
     motion_update(&m->st, source ? &identity : &g_motion_map, acc, rs, dt, g_motion_gain);
     if (g_motion_log && !p && t - m->logged > 1000000000ull) {
