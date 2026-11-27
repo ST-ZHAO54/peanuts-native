@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <strings.h>
 #include <pthread.h>
+#include "../peanuts/peanuts_aim.h"   // PEANUTS: gyro aim at the game's read
 #include <time.h>
 #include <math.h>
 #include "motion_fusion.h"
@@ -495,6 +496,7 @@ static void fill(NpadState *s, uint32_t id, uint32_t style) {
         b |= atomic_load(&g_sc_btn) | atomic_exchange(&g_sc_latch, 0);
         uint64_t c = atomic_load(&g_sc_axes); for (int i = 0; i < 4; i++) a[i] = pick(a[i], ax(c, i));
     }
+    if (!pl) pn_aim_poll(b, a);   // PEANUTS: gyro aim, per game, added to player 1's right stick at this read
     s->lx = a[0]; s->ly = a[1]; s->rx = a[2]; s->ry = a[3];
     b &= 0xffffull;
     if (s->lx < -STICK_THRESH) b |= 1u << 16;

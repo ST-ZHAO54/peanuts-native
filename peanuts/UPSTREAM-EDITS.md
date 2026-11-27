@@ -3335,3 +3335,92 @@ view (Settings › Developer) shows the testers' toasts and the in-game menu's t
 | `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | the ignored adb command's toast with Developer view only | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 4 | the two "DM_CTL is off" notes, the cap line and the frame generation state (`DevView.panel`, `DevView.frameGen`) | `// PEANUTS:` |
 | `android/app/src/main/java/dev/nxnative/android/Lsfg.java` | 2 | "Not in this build" and the mode line through `DevView.panel` | `// PEANUTS:` / `/* PEANUTS */` |
+
+### SGSR 1 at the present and RCAS at 1:1 (2026-11-28)
+
+The launcher's Upscaler choice now reaches the present's scaling: SGSR 1 runs Qualcomm's shader as one fragment pass (`DM_VK_FSR=2`) instead of falling back to FSR 1,
+and FSR 1 at 1:1 (the picture already the screen's size) sharpens alone with RCAS, without EASU or the intermediate image. The present's RCAS is the fixed port of
+`fsr/ndsr_rcas.comp` (the finite limiters, so a black or white ring no longer writes NaN on Qualcomm's driver). A lower-left origin or a turned swapchain
+keeps FSR 1, because the SGSR fragment shader maps a top-left origin and an unturned swapchain only. `PresentScale.java` is the one mapping the launcher sends;
+`DlssTune`'s table follows it.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_present.c` | 5 | `present_mode` (`DM_VK_FSR=2` SGSR 1), `present_src`/`present_pass`/`sgsr_copy`/`rcas_copy`, `fsr_copy`'s dispatch, the call site's 1:1 case and `fsr_ready`'s SGSR pipeline | `PEANUTS begin`/`end`, `// PEANUTS:` |
+| `dm/gfx/vk_android/fsr/fsr_rcas.frag`, `vka_present_fsr.h` | 1 each | RCAS written out with its two limiters' reciprocals kept finite (the same fix as `fsr/ndsr_rcas.comp`) | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/GameUpscaler.java` | 3 | the class note and `lines()` sending `PresentScale.value(m)` | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/DlssTune.java` | 3 | the present table and `PRESENT_SGSR` (`DM_VK_FSR=2`) | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java` | 4 | SGSR 1's present lines and the `PresentScale` checks | `// PEANUTS:` |
+| `dm/tools/tests/test_android_panel.py` | 1 | `PresentScale.java` in the JVM sources | `# PEANUTS:` |
+| `android/README.md`, `android/NOTICE.md` | 1 each | the Upscaler note and the shader's licence entry | `<!-- PEANUTS: ... -->` |
+
+Peanuts' own files, no marker: `dm/gfx/vk_android/sgsr/present_sgsr.frag`, `dm/gfx/vk_android/vka_present_sgsr.h`, `android/app/src/main/java/dev/nxnative/android/PresentScale.java`.
+Upstream candidate: the present's SGSR 1 (the shader is a port of Qualcomm's reference; the dispatch is general).
+
+### Picture presets (2026-11-28)
+
+One choice sets the Resolution scale and the Upscaler together, per game and as the default for every game: Performance (0.75x + SGSR 1), Balanced (1x + SGSR 1),
+Sharp (1x + FSR 1) and Supersample (1.5x + bilinear). The row says Custom when the two stored values are another pair. A game with its own Resolution presets, a
+render_cfg row or the DLSS stand-in shows no preset row, since its two settings are not the launcher's to pair. `PicturePresets.java` is pure and PanelJvmTest covers
+the pairs.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java` | 2 | the Picture row and `picturePreset`'s dialog | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 4 | `presetRow`/`resDefaultRow`, the Settings row, `refreshSettings`'s values and `pickPicturePreset` | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java` | 1 | the preset pairs and Custom | `// PEANUTS:` |
+| `dm/tools/tests/test_android_panel.py` | 1 | `PicturePresets.java` in the JVM sources | `# PEANUTS:` |
+
+Peanuts' own files: `android/app/src/main/java/dev/nxnative/android/PicturePresets.java` (new), `ResScale.java` (the `label` and the preset row's default text).
+Upstream candidate: the pair of settings as one choice; the table is this fork's.
+
+### Bannerlator screen filters (2026-11-28)
+
+The present filters the picture after its own scaling and before the overlay: one of Bannerlator's screen filters, per game and live (`DM_VK_FILTERS`, a mode and four
+factors): FXAA, CAS, Fake HDR, Toon, NTSC, Deband and Color, with the chosen filter's controls under the list. The game menu's Filters row selects it over the game and
+the quick menu's Display tab holds the list and the controls. The shaders are Bannerlator's (GPL-3.0; CAS is AMD FidelityFX, MIT), adapted to this pass, and credited in
+`android/NOTICE.md`. A copy of the presented image feeds one full-screen pass, because a presented image cannot be sampled while it is the pass's target;
+the pass touches the picture's rectangle only, so the letterbox bars keep their black. Neutral is off and costs no pass. The swapchain is made with `TRANSFER_SRC`
+where the surface supports it. The CRT filter is removed: its row, section, class, shader and host pass are gone, and the upscaler is no longer replaced by a look.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/gfx/vk_android/vka_present.c` | 4 | the include, `g_swap_copy` and the swapchain usage, the filters state and `filters_values`/`filters_ready`/`filters_mid`/`filters_apply`, the call site before the overlay; the CRT block and its call site removed | `// PEANUTS`, `PEANUTS begin`/`end` |
+| `dm/gfx/vk_android/vka_ctl.c` | 1 | `DM_VK_FILTERS` in the live table; the two CRT entries removed | `/* PEANUTS: ... */` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `Filters.line` in `settingsEnv`; the CRT line removed | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java` | 1 | the Picture row; the CRT row and method removed | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 2 | the Display tab's Filters heading, radio list and the chosen filter's controls; the CRT section removed; the Upscaler rows always shown | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/InGamePanel.java` | 3 | the game menu's Filters row, its value and `pickFilters`' single-choice dialog | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/MainActivity.java` | 1 | the CRT default row removed | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java` | 1 | `FilterValues`' steps, neutral and line | `// PEANUTS:` |
+| `dm/tools/tests/test_android_panel.py` | 1 | `FilterValues.java` in the JVM sources | `# PEANUTS:` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 1 each | the `DM_VK_FILTERS` row; the CRT and colour rows removed | `[PEANUTS]` |
+| `android/TESTING.md`, `android/README.md`, `android/NOTICE.md` | 1 each | the live list, the Filters setting, the Bannerlator/AMD credit; the CRT note removed | `PEANUTS` |
+
+Peanuts' own files: `dm/gfx/vk_android/filters/filters.frag`, `dm/gfx/vk_android/vka_present_filters.h`, `android/app/src/main/java/dev/nxnative/android/Filters.java`, `FilterValues.java`.
+Upstream candidate: a present-side filter pack (host shader only; no shader-library change).
+
+### Gyro aim (2026-11-28)
+
+The phone's gyroscope moves player 1's right stick while an activator (L/R/ZL/ZR or Always) is held or toggled, per game; off is a strict no-op and the phone's gyro
+stays on the six-axis sensor (Zelda's motion aiming). The pipeline is Bannerlator's WinHandler (GPL-3.0), from WinNative, tuned toward a mouse: a radial deadzone,
+invert, sensitivity, an adaptive one-euro smoothing (the Smoothing step; off is raw) and a minimum output over a game's own stick deadzone. The settings are read from
+the environment every 32 samples, so the in-game panel changes apply live.
+
+| File | Hunks | Change | Marker |
+|---|---|---|---|
+| `dm/host/android/input_android.c` | 2 | the include and the sensor thread's `pn_gyro_sample` and its step | `// PEANUTS` |
+| `dm/host/hle_hid.c` | 2 | the aim header's include and `pn_aim_poll` at player 1's read | `// PEANUTS` |
+| `dm/peanuts/peanuts_aim.c/h` | new | the read-time aim injection | `// PEANUTS` |
+| `android/host/CMakeLists.txt` | 2 | `peanuts_gyro.c` and `peanuts_aim.c` | `# PEANUTS` |
+| `android/app/src/main/java/dev/nxnative/android/GameActivity.java` | 1 | `GyroAim.env` in `settingsEnv` | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/GameSettings.java` | 1 | the Gyro aim switch and settings row | `// PEANUTS:` |
+| `android/app/src/main/java/dev/nxnative/android/SidePanel.java` | 1 | the Controls tab's Gyro aim section | `// PEANUTS:` |
+| `android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java`, `dm/tools/tests/test_android_panel.py` | 1 each | `GyroValues`' lines | `// PEANUTS:` / `# PEANUTS:` |
+| `docs/env_switches.tsv`, `docs/advanced_settings.tsv` | 9 rows each | the `DM_GYRO_*` switches | `[PEANUTS]` |
+| `docs/reference/services.md`, `android/NOTICE.md` | 1 each | the gyro-aim note and the Bannerlator/WinNative credit | `PEANUTS` |
+
+Peanuts' own files: `dm/peanuts/peanuts_gyro.c/h`, `android/app/src/main/java/dev/nxnative/android/GyroAim.java`, `GyroValues.java`.
+Upstream candidate: the gyro-to-stick overlay in the Android input path (a general feature for games without motion aiming).
+
+

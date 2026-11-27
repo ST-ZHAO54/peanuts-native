@@ -690,7 +690,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         if (env.contains("DM_VK_TU_FLUSHALL=1")) env.add("TU_DEBUG=flushall");
         Lsfg.env(this, env);   // frame generation: the user's Lossless.dll and the settings
         GameUpscaler.env(this, id, env);   // the Upscaler (Game settings, the in-game panel): the game's own upscaler and the present's scaling
-        env.add(CrtFilter.line(this, id));   // PEANUTS: the CRT filter (Settings › Display, Game settings, the in-game panel; CrtFilter)
+        env.add(Filters.line(this, id));   // PEANUTS: the ReShade-style filters (Game settings, the in-game panel; Filters)
         if (Prefs.drsGame(id)) { int[] drs = Prefs.DRS[Prefs.drs(this, id)]; env.add("DM_DRS=" + drs[0] + "," + drs[1]); }   // dynamic resolution range (Prefs.DRS)
         fpsModeAtStart = onScreen(Prefs.paceCap(this, id));   // PEANUTS: what runs, a stored 120 on a 60 Hz display runs at 60 (fps_plan_120 then starts its 60 fps mode)
         // PEANUTS begin: a cap that starts a variant (Profile.fpsVariant: Animal Crossing: New Horizons' 60 fps speed fix) runs it only when the pack holds it complete
@@ -753,6 +753,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         String padMap = Prefs.padMap(this, id);   // Button mapping (Game settings, Settings): wins over the label swap's A/B for the buttons it names
         if (!padMap.isEmpty()) env.add("DM_PAD_MAP=" + padMap);
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 100 % unless the player chose; env.txt lines come later and win)
+        GyroAim.env(this, id, env);   // PEANUTS: gyro aim (Game settings › Controls, the in-game panel; GyroAim, DM_GYRO_*)
         env.add("DM_MOTION_SMOOTH=20");   // the phone gyro's low-pass, ms: a held phone's noise and tremor shook the aim (DM_MOTION_SMOOTH, env.txt wins)
         if (!Prefs.padMotion(this, id)) env.add("DM_PAD_MOTION=0");   // Game settings › Controls › Controller motion (env.txt wins)
         if (Prefs.stretch(this, id)) env.add("DM_VK_STRETCH=1");   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
@@ -1688,7 +1689,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) immersive();   // the bars come back after a dialog, the keyboard or the notification shade
-        else combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
+        combo.reset();   // a dialog or the background: the combination's keys may come up elsewhere
         // Gamepad sticks, triggers and a DualShock's d-pad (hat axes) come as joystick motion events, which Android batches by default and hands over at the window's next
         // frame (Choreographer): up to one display refresh late (16.7 ms at 60 Hz), later when the main thread is busy then. Unbuffered, each reaches onGenericMotionEvent
         // and the host (Native.axes) as it arrives; the game reads it at its next input read. Button presses (key events) were never batched. Asked of the window's root

@@ -7,6 +7,7 @@
 #include "../pad_join.h"
 #include "input_android.h"
 #include "pad_motion.h"
+#include "../../peanuts/peanuts_gyro.h"   // PEANUTS: gyro aim (peanuts_gyro.h)
 #include <android/looper.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -54,12 +55,12 @@ static float deadzone(void) {
 static void publish_pad(int p) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry;
     nxin_pad_out(&g_pad[p], deadzone(), &b, &lx, &ly, &rx, &ry);
-    dm_pad_set_player(p, b, lx, ly, rx, ry);
+    dm_pad_set_player(p, b, lx, ly, rx, ry);   // PEANUTS: the aim (gyro/mouse) is added in hle_hid.c at the game's read
 }
 static void publish_touch_pad(void) {   // under g_mu
     uint64_t b; int32_t lx, ly, rx, ry;
     nxin_touch_pad(&g_touch, &b, &lx, &ly, &rx, &ry);
-    dm_input_set(b | g_shake_btn, lx, ly, rx, ry);
+    dm_input_set(b | g_shake_btn, lx, ly, rx, ry);   // PEANUTS: the aim (gyro/mouse) is added in hle_hid.c at the game's read
 }
 static void publish_fingers(void) {   // under g_mu
     _Static_assert(sizeof(nxin_finger) == sizeof(dm_touch), "finger layout");
@@ -440,7 +441,7 @@ static void *motion_thread(void *arg) {
         LOG("input: phone sensors on: accelerometer for shakes%s", gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION)" : " (no gyroscope)");
     }
     nxin_shake sh = {0}; const char *e = getenv("DM_SHAKE_G"); sh.thr = e && atof(e) > 0 ? (float)atof(e) : 1.5f;
-    float a[3] = {0, 0, 9.80665f}; int have_a = 0;
+    float a[3] = {0, 0, 9.80665f}; int have_a = 0; uint64_t last_gyro = 0;   // PEANUTS: the last gyro sample time, for the aim angle
     // PEANUTS: the gyroscope's delivery, logged every 10 s: how many samples, their spacing by the sensor's clock, and how long after its measurement a sample got here (10 s after the start, then every minute)
     struct { uint64_t t0, last, n, late_max, gap_max, late_sum, every; } ms = {.every = 10000000000ull};   // the first line after 10 s, then one a minute
     while (atomic_load(&g_mo_run)) {
@@ -463,7 +464,19 @@ static void *motion_thread(void *arg) {
                 float acc_s[3], rot_s[3];
                 nxin_motion_to_switch(atomic_load(&g_rotation), a, ev[i].vector.v, acc_s, rot_s);
                 int64_t ts = ev[i].timestamp + off; uint64_t t = ts > 0 && (uint64_t)ts < now ? (uint64_t)ts : now;   // PEANUTS: the sample's own time, never in the future
-                dm_motion_set_switch_at(0, acc_s, rot_s, t);
+                // PEANUTS: gyro aim (peanuts_gyro.h) takes the gyro for the right stick while it is on; off keeps the six-axis path below unchanged
+                uint64_t pb = 0;
+                pthread_mutex_lock(&g_mu);
+                { uint64_t bb; int32_t lx, ly, rx, ry;
+                  if (g_slots.owner[0]) nxin_pad_out(&g_pad[0], deadzone(), &bb, &lx, &ly, &rx, &ry);
+                  else if (g_touch_init) nxin_touch_pad(&g_touch, &bb, &lx, &ly, &rx, &ry);
+                  pb = bb; }
+                pthread_mutex_unlock(&g_mu);
+                float dt = last_gyro && t > last_gyro ? (float)((double)(t - last_gyro) * 1e-9) : 0.005f;   // PEANUTS: the angle accumulator's step
+                last_gyro = t;
+                if (dt < 0.001f) dt = 0.001f; else if (dt > 0.05f) dt = 0.05f;
+                int aimed = pn_gyro_sample(rot_s, atomic_load(&g_rotation), pb, dt);
+                if (!aimed) dm_motion_set_switch_at(0, acc_s, rot_s, t);
                 if (!ms.t0) ms.t0 = now;
                 if (ms.last && t > ms.last && t - ms.last > ms.gap_max) ms.gap_max = t - ms.last;
                 if (now - t > ms.late_max) ms.late_max = now - t;

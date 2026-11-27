@@ -9,7 +9,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 JAVA = REPO / 'android/app/src/main/java/dev/nxnative/android'
-SRC = [JAVA / 'PanelLook.java', JAVA / 'PictureFit.java', JAVA / 'DlssTune.java']
+# PEANUTS: PresentScale (SGSR 1 at the present), PicturePresets (Resolution scale + Upscaler), FilterValues (the screen filters' steps) and GyroValues (gyro aim)
+SRC = [JAVA / 'PanelLook.java', JAVA / 'PictureFit.java', JAVA / 'DlssTune.java', JAVA / 'PresentScale.java', JAVA / 'PicturePresets.java', JAVA / 'FilterValues.java', JAVA / 'GyroValues.java']
 TEST = REPO / 'android/app/src/jvmtest/java/dev/nxnative/android/PanelJvmTest.java'
 FIT = REPO / 'dm/gfx/vk_android/vka_present_fit.h'
 CC = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')

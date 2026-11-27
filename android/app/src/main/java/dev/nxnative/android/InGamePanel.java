@@ -79,6 +79,9 @@ public final class InGamePanel {
         rows.add(new GameMenu.Item("pause", "Pause the game", false, () -> menu.close(() -> { if (a instanceof GameActivity) ((GameActivity) a).pause(); })));
         quickRow = new GameMenu.Item("panel", "Quick menu", true, () -> quick(a, true, padOpened));
         rows.add(quickRow);
+        filterRow = new GameMenu.Item("display", "Filters", true, () -> menu.close(() -> pickFilters(a)));   // PEANUTS: Off or one ReShade-style filter, chosen over the game
+        filterRow.value(Filters.label(Filters.mode(a, id)), false);
+        rows.add(filterRow);
         int qk = dev.peanuts.PeanutsPrefs.quickKey(a);
         if (qk != 0) quickRow.value(dev.peanuts.ui.QuickButton.name(qk), false);   // the player's own button for it
         backupRow = new GameMenu.Item("save-up", "Back up the save", false, () -> backup(a));
@@ -163,7 +166,7 @@ public final class InGamePanel {
         if (holdRun != null) UI.removeCallbacks(holdRun);
         if (backRun != null) UI.removeCallbacks(backRun);
         release();
-        menu = null; panelOf = null; backupRow = null; quickRow = null; menuRows = null; menuStop = null;
+        menu = null; panelOf = null; backupRow = null; quickRow = null; filterRow = null; menuRows = null; menuStop = null;
         rightPanel = null; bottomPanel = null; bottomScreen = null; topDim = null; rightRows = null; gameRows = null; cover = null; version = null;
         fromGame = false; padOpened = false; homeHeld = false; bottomKeys = false; backDown = false; backHeld = false; shownTab = -1; quickKey = -1; layoutMode = -1;
         stickDir = PadPanel.NONE;
@@ -212,6 +215,7 @@ public final class InGamePanel {
 
     private static SidePanel panel(Activity a) { return panelOf; }
     private static GameMenu.Item quickRow;   // the game menu's Quick menu row: B from the quick menu comes back to it
+    private static GameMenu.Item filterRow;  // the game menu's Filters row: its value is the chosen filter
 
     /** The running game as the launcher's pages see it (GameActivity.game's fields, from the start's extras) */
     private static Game game(Activity a) {
@@ -367,8 +371,20 @@ public final class InGamePanel {
         if (one() != null) one().close();   // one menu at a time
         if (p != null && p.onOpen != null) p.onOpen.run();   // the game's held buttons released (GameActivity.releaseGameInput)
         padOpened = pad;
+        if (filterRow != null) filterRow.value(Filters.label(Filters.mode(a, String.valueOf(a.getIntent().getStringExtra("title_id")))), false);   // PEANUTS: the chosen filter, as the quick menu may have changed it
         menu.open(pad);
         if (backupRow != null && !backingUp) new Thread(() -> { String v = lastBackup(a); UI.post(() -> backupRow.value(v, false)); }, "peanuts-menu-backups").start();
+    }
+
+    /** The game menu's Filters row: Off or one filter, chosen over the game (its controls are in the quick menu's Performance tab) */
+    private static void pickFilters(Activity a) {
+        String id = String.valueOf(a.getIntent().getStringExtra("title_id"));
+        new PadFocus.Builder(a).setTitle("Filters")
+                .setSingleChoiceItems(Filters.MODES, Filters.mode(a, id), (d, w) -> {
+                    Filters.mode(a, id, w);
+                    if (filterRow != null) filterRow.value(Filters.label(w), false);
+                    d.dismiss();
+                }).setNegativeButton("Cancel", null).show();
     }
 
     /** The quick menu: from the game menu (it slides out to the left while the quick menu comes in), or on its own */

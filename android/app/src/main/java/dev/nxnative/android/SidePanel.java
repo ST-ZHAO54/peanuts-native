@@ -482,7 +482,7 @@ final class SidePanel extends FrameLayout {
         }
         fpsNow = note("");
         boolean simple = Prefs.simpleRes(act, game());   // a game with Resolution presets, tester rows off: no Upscaler or Dynamic resolution here (Settings › Help › Tester settings)
-        if (!simple && (Prefs.dlssGame(game()) || GameUpscaler.shown(act, game()))) {   // right under the frame rate cap: the Upscaler (the game's own upscaler and the window's scaling to the screen), for games whose network it replaces; for a game on the DLSS stand-in (no network to replace), the stand-in's modes with Motion clarity / sharpness
+        if (!simple) {   // right under the frame rate cap: the Upscaler (the present's scaling of the window to the screen, and the game's own upscaler where the host replaces it); always shown, so it can be changed at any time
             GameUpscaler.rows(act, game(), box);
             note(dev.peanuts.smooth.DevView.panel(act, act instanceof GameActivity && ((GameActivity) act).live() ? "Applies from the next frame, kept for this game (the same setting as Game settings › Upscaler)."
                     : "Applies at the next start (this run takes no live changes: DM_CTL is off)."));   // PEANUTS: Developer view off: player words (DevView.panel)
@@ -513,8 +513,8 @@ final class SidePanel extends FrameLayout {
 
         picture();
 
-        head("CRT filter");   // PEANUTS: CrtFilter, live
-        CrtFilter.rows(act, box, game());
+        head("Filters");   // PEANUTS: Bannerlator's screen filters, live: Off or one filter with its controls
+        Filters.rows(act, box, game());
 
         head("Overlay");
         Overlay.rows(act, box, null);
@@ -537,6 +537,9 @@ final class SidePanel extends FrameLayout {
         TextView motionHead = head("Motion sensitivity");   // the phone's gyro scale (Prefs.MOTION_PCT), applied at each step and kept for the game (the same setting as Game settings › Controls)
         box.addView(StepSlider.view(act, "Motion sensitivity", Prefs.MOTION_NAMES, Prefs.motionSens(act, game()), "Slower", "Faster", motionHead::setText,
                 i -> { Prefs.motionSens(act, game(), i); Native.motionSens(Prefs.MOTION_PCT[i] / 100f); }));
+
+        head("Gyro aim");   // PEANUTS: the phone's gyro on the right stick, live (GyroAim)
+        GyroAim.rows(act, box, game());
 
         nextStartRows();
     }

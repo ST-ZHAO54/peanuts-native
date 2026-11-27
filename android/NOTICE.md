@@ -67,7 +67,8 @@ On a PC or Mac the packer may instead use the zbic package from PyPI (GPL-2.0), 
 
 The Upscaler choice **SGSR 1** (`DM_VK_NDSR=4`) runs Qualcomm's [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonStudios/snapdragon-gsr),
 ported to a compute shader in [`dm/gfx/vk_android/sgsr/ndsr_sgsr.comp`](../dm/gfx/vk_android/sgsr/ndsr_sgsr.comp) and built into the host as SPIR-V
-(`dm/gfx/vk_android/vka_ndsr_sgsr.h`), under the BSD 3-Clause License:
+(`dm/gfx/vk_android/vka_ndsr_sgsr.h`), and (the present's scaling, `DM_VK_FSR=2`) to a fragment shader in
+[`dm/gfx/vk_android/sgsr/present_sgsr.frag`](../dm/gfx/vk_android/sgsr/present_sgsr.frag) (`vka_present_sgsr.h`), under the BSD 3-Clause License:
 
 > Copyright (c) 2023, Qualcomm Innovation Center, Inc. All rights reserved.
 >
@@ -85,7 +86,17 @@ ported to a compute shader in [`dm/gfx/vk_android/sgsr/ndsr_sgsr.comp`](../dm/gf
 > GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
 > LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-The shader file itself carries Qualcomm's 2025 header of the file it was ported from (`sgsr1_shader_mobile_edge_direction.frag`, SPDX-License-Identifier: BSD-3-Clause). Thanks to them.
+The shader files themselves carry Qualcomm's 2025 header of the file they were ported from (`sgsr1_shader_mobile_edge_direction.frag`, SPDX-License-Identifier: BSD-3-Clause). Thanks to them.
+<!-- PEANUTS: the present's SGSR 1 port (dm/gfx/vk_android/sgsr/present_sgsr.frag) -->
+
+Gyro aim (`dm/peanuts/peanuts_gyro.c`) adapts the rate-mode gyroscope pipeline of Bannerlator's WinHandler (GPL-3.0), itself derived from
+[WinNative](https://github.com/WinNative-Emu/WinNative) (GPL-3.0): the deadzone, invert, sensitivity and low-pass chain, and the activator's Hold/Toggle gate.
+It runs in this app's host input, not in Bannerlator. <!-- PEANUTS: gyro aim -->
+
+The **Filters** feature (`Filters`, `DM_VK_FILTERS`, `dm/gfx/vk_android/filters/filters.frag`) ports the screen-effect shaders of
+[Bannerlator](https://github.com/The412Banner/Bannerlator) (GPL-3.0): FXAA, Fake HDR, Toon, NTSC, Deband and Color, adapted to the present pass. Its CAS is AMD
+FidelityFX CAS (Copyright (c) 2017-2019 Advanced Micro Devices, Inc., SPDX-License-Identifier: MIT). Bannerlator is a community continuation of Winlator Star
+Bionic; its shaders are distributed under GPL-3.0, as this app is. <!-- PEANUTS: Bannerlator screen filters -->
 
 The Vulkan replay's stand-in for NVN2's DLSS (`dm/gfx/vk_android/vka_dlss.c`) runs Qualcomm's [Snapdragon Game Super Resolution 2](https://github.com/SnapdragonStudios/snapdragon-gsr)
 (GSR2) 3-pass shaders, adapted to compute passes in [`dm/gfx/vk_android/gsr2`](../dm/gfx/vk_android/gsr2/LICENSE) and compiled into the host (`gsr2/vka_gsr2_spv.h`):

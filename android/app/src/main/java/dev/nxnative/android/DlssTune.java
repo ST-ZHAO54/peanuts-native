@@ -24,9 +24,10 @@ import java.util.List;
  *   1 Bilinear                                    0           0
  *   2 FSR 1                                       1           0
  *   3 Native                                      0           0      (bilinear: the present has no counterpart)
- *   4 SGSR 1, also the unset default              1           0      (FSR 1: the present has no SGSR path)
- *   >= 5 or < 0 (unknown): as the default (4)     1           0
+ *   4 SGSR 1, also the unset default              2           0
+ *   >= 5 or < 0 (unknown): as the default (4)     2           0
  * </pre>
+ * PEANUTS: SGSR 1 runs at the present (DM_VK_FSR=2), so the stored choice 4 (and an unknown one) no longer falls back to FSR 1 there.
  * The stored choice drives the present alone (with DM_VK_FSR_SHARP from the stored ndsr_sharp, as for any game); no DM_VK_NDSR line is sent for these games
  */
 final class DlssTune {
@@ -53,28 +54,30 @@ final class DlssTune {
     static boolean showsSharp(int mode) { int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT); return m == MODE_GSR2 || m == MODE_FSR1 || m == MODE_FSR3; }
     static String sharpTitle(int mode) { int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT); return m == MODE_FSR1 ? "FSR sharpness" : m == MODE_FSR3 ? "Sharpness" : "Temporal sharpness"; }
 
-    /** The present's scaling for a stored ndsr_choice2 (the table above): FSR 1, bilinear or nearest */
-    static final int PRESENT_FSR = 0, PRESENT_BILINEAR = 1, PRESENT_NEAREST = 2;
+    /** The present's scaling for a stored ndsr_choice2 (the table above): FSR 1, SGSR 1, bilinear or nearest */
+    // PEANUTS: PRESENT_SGSR (DM_VK_FSR=2)
+    static final int PRESENT_FSR = 0, PRESENT_BILINEAR = 1, PRESENT_NEAREST = 2, PRESENT_SGSR = 3;
     /** GameUpscaler.MODES' indices this rule reads: 0 Nearest neighbor, 1 Bilinear, 2 FSR 1, 3 Native, 4 SGSR 1 (GameUpscaler.MODE_DEFAULT) */
     static final int UPSCALER_COUNT = 5, UPSCALER_DEFAULT = 4;
     static int presentOf(int ndsrChoice) {
         switch (clamp(ndsrChoice, UPSCALER_COUNT, UPSCALER_DEFAULT)) {
             case 0: return PRESENT_NEAREST;
             case 1: case 3: return PRESENT_BILINEAR;
-            default: return PRESENT_FSR;   // 2 FSR 1, 4 SGSR 1
+            case 2: return PRESENT_FSR;
+            default: return PRESENT_SGSR;   // 4 SGSR 1, and an unknown choice
         }
     }
 
     /**
      * Every line of such a game: the stand-in's mode and sliders, then the present's scaling from the stored Upscaler choice (FSR 1 with its RCAS at screenSharp stops,
-     * below 0 RCAS at strength 0: GameUpscaler.SHARPS), no DM_VK_NDSR
+     * SGSR 1 or the blit, below 0 RCAS at strength 0: GameUpscaler.SHARPS), no DM_VK_NDSR
      */
     static List<String> lines(int mode, int clarity, int sharpIndex, int ndsrChoice, float screenSharp) {
         int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT), p = presentOf(ndsrChoice);
         List<String> l = new java.util.ArrayList<>();
         l.add("DM_VK_DLSS=" + MODE_DLSS[m]);
         l.addAll(lines(clarity, sharpIndex));
-        l.add("DM_VK_FSR=" + (p == PRESENT_FSR ? 1 : 0));
+        l.add("DM_VK_FSR=" + (p == PRESENT_FSR ? 1 : p == PRESENT_SGSR ? 2 : 0));   // PEANUTS: SGSR 1 at the present
         l.add("DM_VK_FSR_SHARP=" + screenSharp);
         l.add("DM_VK_PRESENT_NEAREST=" + (p == PRESENT_NEAREST ? 1 : 0));
         return l;
