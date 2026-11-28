@@ -17,34 +17,31 @@
 > [!NOTE]
 > Peanuts Native is in development. The current release is on the [releases page](https://github.com/igawa6/peanuts-native/releases). It is not affiliated with Nintendo.
 
-## This fork's changes / 本分支的修改 <!-- PEANUTS -->
+## This fork's changes / 与原版的区别 <!-- PEANUTS -->
 
 This is an unofficial fork of [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), based on 0.1.9. The rest of this page is the original README.
 
-这是原版 Peanuts Native 0.1.9 的非官方个人分支，在原版基础上做了下列修改。
+这是原版 Peanuts Native 0.1.9 的非官方分支，与原版有以下区别。
 
 **主页界面**
-- Switch 风格的横排大封面，选中的游戏名显示在上方，封面模糊铺作背景。
-- 底部圆形按钮：搜索、排序、切回网格。在“排序”里打开 "One row of large covers" 可切回横排。
-- 横排模式下触摸：第一次点封面是选中，再点一次启动。
+- 默认是 Switch 风格的横排大封面，选中的游戏名显示在上方，封面模糊铺作背景。
+- 底部圆形按钮：搜索、排序、切换为网格。在“排序”里打开 "One row of large covers" 可切回横排。
+- 横排模式下，第一次点封面是选中，再点一次启动。
 
 **画面**
-- 新增 SGSR 1 超分、1:1 RCAS 锐化、画质预设和 ReShade 风格滤镜；移除 CRT 滤镜。
-- GPU 频率下限默认按实际负载调整（`DM_VK_GPU_FLOOR_AUTO=3`），不再一直锁最高频。
+- 所有游戏可在画面输出阶段使用 SGSR 1 超分和 1:1 RCAS 锐化。
+- 画质预设和 ReShade 风格滤镜，不含原版的 CRT 滤镜。
+- GPU 频率下限默认按实际负载调整，而不是固定在最高频。
 
 **操作**
-- 手机陀螺仪瞄准（映射到 1P 右摇杆）；移除鼠标瞄准和 "Mouse-like" 模式。
-- 手柄体感默认关闭，体感灵敏度默认 100 %，并增加平滑。
-- 全零数据的手柄传感器不再抢占手机体感。
+- 手机陀螺仪瞄准（映射到 1P 右摇杆）。
+- "Controller motion" 开关，手柄体感默认关闭，默认使用手机陀螺仪。
+- 体感灵敏度默认 100 %（原版 50 %），并带平滑。
 
 **游戏配置**
-- 编入 `dm/games` 里全部 173 个 Switch 1 配置（能编译不代表都能正常运行）。
+- 编入 173 个 Switch 1 游戏配置（原版 87 个）。
 
-**已知问题**
-- `peanuts/tests` 和帧率配置测试中有 6 项失败。
-- 部分游戏在第三方驱动 Turnip Gen8 V39（Adreno 840）上出现过 GPU 卡死，可尝试改用系统驱动。
-
-**In English:** a Switch-style one-row Home with a blurred cover backdrop; SGSR 1, RCAS, picture presets and screen filters (CRT removed); a demand-driven GPU clock floor; phone gyro aim (mouse aim removed) and new motion defaults; all 173 Switch 1 profiles built in.
+**In English:** a Switch-style one-row Home with a blurred cover backdrop; SGSR 1 and RCAS at the present, picture presets and screen filters (no CRT filter); a demand-driven GPU clock floor; phone gyro aim and new motion defaults; 173 Switch 1 profiles built in (87 upstream).
 
 ## What it is
 
