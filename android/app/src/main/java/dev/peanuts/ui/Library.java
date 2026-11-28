@@ -159,6 +159,10 @@ public final class Library {
     private ProgressBar coverStrip;
     private View firstCover;   // the grid's first cover of this render (focused after a shoulder-button filter change)
     private boolean focusGrid;
+    // the one-row Home: the name over the row, and the game whose cover is behind the page, blurred
+    private TextView rowTitle;
+    private String selected;
+    private ImageView backdrop;
     // ---- What a rebuild keeps (the grid is torn down and built again by every render that changes something) ----
     private String shown;   // the signature of what the box shows now (see render); null: build it again whatever it would be
     private final Map<String, View> keyed = new HashMap<>();   // the library's own focusable views by a key that outlives a rebuild ("cover:<title ID>", "chip:<filter>", "find", "hidden")
@@ -403,6 +407,7 @@ public final class Library {
                     icons.put(id, b);
                     BottomScreen.icon(id, b);
                     Library l = current; TextView tile = l == null ? null : l.tiles.get(id);
+                    if (l != null && id.equals(l.selected)) l.backdrop(b);
                     if (tile != null) Motion.cover(tile, b);   // a tile on screen crossfades to its art; a tile built from now on has it at once
                 });
             }
@@ -440,7 +445,7 @@ public final class Library {
                 File f = LibraryScanner.icon(a, x);
                 Bitmap b = f == null ? null : BitmapFactory.decodeFile(f.getPath());
                 if (b == null) continue;
-                UI.post(() -> { icons.put(x.titleId, b); BottomScreen.icon(x.titleId, b); TextView tile = tiles.get(x.titleId); if (tile != null) Motion.cover(tile, b); });
+                UI.post(() -> { icons.put(x.titleId, b); BottomScreen.icon(x.titleId, b); if (x.titleId.equals(selected)) backdrop(b); TextView tile = tiles.get(x.titleId); if (tile != null) Motion.cover(tile, b); });
             }
             if (!catalogFetched) {
                 List<CompanionPort.Item> c = CompanionPort.fetch();
@@ -1105,7 +1110,8 @@ public final class Library {
             default: show.addAll(allRows);
         }
         int hidden = hiddenGameCount();
-        int cols = coverColumns();
+        boolean row = PeanutsPrefs.libraryRow(a);
+        int cols = row ? Math.max(1, show.size()) : coverColumns();
         gridPos.clear();
         for (int i = 0; i < show.size(); i++) gridPos.put(show.get(i).id(), i);
         gridCols = Math.max(1, cols);
@@ -1131,6 +1137,7 @@ public final class Library {
 
         Motion.clear();
         box.removeAllViews();
+        rowTitle = null; selected = null; backdrop(null);
         tiles.clear(); keyed.clear();
         lostKey = null; restoreKey = null;   // the removal above is not a focus lost to restore at the next rebuild
         buildStatus = null; buildBody = null; buildPct = null; buildBar = null; buildGoOn = null; coverChip = null; coverStrip = null; firstCover = null;
@@ -1186,7 +1193,7 @@ public final class Library {
         track(sortB, "sort", null);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(PUi.dp(a, 44), PUi.dp(a, 44)); slp.leftMargin = PUi.dp(a, 4);
         slp.gravity = android.view.Gravity.CENTER_VERTICAL;
-        top.addView(sortB, slp);
+        if (!row) top.addView(sortB, slp);
         Button findB = PUi.button(a, find.isEmpty() ? "Find" : PUi.joined("Find", find), PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, v -> findDialog()));
         findB.setCompoundDrawablesRelativeWithIntrinsicBounds(PUi.icon(a, R.drawable.ic_search, R.color.bn_accent), null, null, null);
         findB.setCompoundDrawablePadding(PUi.dp(a, 6));
@@ -1194,7 +1201,7 @@ public final class Library {
         focusRing(findB, Color.TRANSPARENT);
         track(findB, "find", null);
         LinearLayout.LayoutParams flp = PUi.wrap(); flp.leftMargin = PUi.dp(a, 8);
-        top.addView(findB, flp);
+        if (!row) top.addView(findB, flp);
         PUi.add(box, top, setup ? 16 : 2);
         TextView note = null;   // the scan's line, or the empty library's: it fades in when the last rebuild did not have it
         if (scanning) {
@@ -1225,10 +1232,37 @@ public final class Library {
             return;
         }
 
-        int cell = (Math.min(widthDp(), 900) - 40 - PUi.GAP * (cols - 1)) / cols;   // Banana's 20 dp gutters and 12 dp gaps
+        // one row: a cover is under half the screen's height, so the name, the row and the buttons fit a landscape handheld
+        int cell = row ? Math.max(130, Math.min(220, a.getResources().getConfiguration().screenHeightDp * 45 / 100)) + 8
+                : (Math.min(widthDp(), 900) - 40 - PUi.GAP * (cols - 1)) / cols;   // Banana's 20 dp gutters and 12 dp gaps
+        if (row) {
+            rowTitle = PUi.text(a, "", 20, R.color.bn_text, 700);
+            rowTitle.setSingleLine(true);
+            rowTitle.setEllipsize(TextUtils.TruncateAt.END);
+            PUi.add(box, rowTitle, 16);
+        }
         List<View> cells = new ArrayList<>();
         for (Row r : show) cells.add(coverCell(r, cell));
-        grid(cells, cols, 16);
+        if (!row) grid(cells, cols, 16);
+        else {
+            LinearLayout strip = PUi.row(a);
+            for (View v : cells) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, cell), ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.rightMargin = PUi.dp(a, PUi.GAP);
+                strip.addView(v, lp);
+            }
+            HorizontalScrollView scroller = new HorizontalScrollView(a);
+            scroller.setHorizontalScrollBarEnabled(false);
+            scroller.addView(strip);
+            PUi.add(box, scroller, 8);
+            if (!show.isEmpty()) select(show.get(0));
+            LinearLayout buttons = PUi.row(a);
+            buttons.setGravity(Gravity.CENTER);
+            round(buttons, R.drawable.ic_search, find.isEmpty() ? "Find" : "Find: " + find, "find", v -> findDialog());
+            round(buttons, R.drawable.ic_sort, "Sort: " + LibrarySort.label(sort), "sort", v -> sortDialog());
+            round(buttons, R.drawable.ic_more, "All games as a grid", "grid", v -> { PeanutsPrefs.libraryRow(a, false); animateNext = true; render(); });
+            PUi.add(box, buttons, 20);
+        }
         boolean first = lastCells == 0 && !cells.isEmpty();   // the grid shows after an empty one (the first scan ended): it enters as after a filter change
         lastCells = cells.size();
         afterRender(chipRow, keep, page, scrollY, user || first, firstRow);
@@ -1243,7 +1277,7 @@ public final class Library {
     private String signature(List<Row> show, View pc, Build b, boolean buildCard, int building, int all, int ready, int toBuild, int noProfile, int hidden, int cols) {
         StringBuilder s = new StringBuilder(64 + show.size() * 48);
         s.append(gen).append('|').append(filter).append('|').append(find).append('|').append(showHidden).append('|').append(hidden).append('|').append(cols).append('|').append(widthDp())
-                .append('|').append(PeanutsPrefs.librarySort(a)).append(PeanutsPrefs.librarySortGrouped(a))
+                .append('|').append(PeanutsPrefs.librarySort(a)).append(PeanutsPrefs.librarySortGrouped(a)).append(PeanutsPrefs.libraryRow(a))
                 .append('|').append(all).append(',').append(ready).append(',').append(toBuild).append(',').append(noProfile).append(',').append(building)
                 .append('|').append(scanning ? PeanutsPrefs.roots(a).size() : -1).append('|').append(PeanutsPrefs.gameDirs(a))
                 .append('|').append(pc == null ? 0 : System.identityHashCode(pc)).append('|').append(buildCard);
@@ -1267,7 +1301,7 @@ public final class Library {
         boolean placed = focusGrid;
         focusAfterRender(chipRow);
         View v = placed || keep == null ? null : keyed.get(keep);
-        if (v != null && !box.isInTouchMode()) {
+        if (v != null && (!box.isInTouchMode() || rowTitle != null)) {
             Haptics.quiet(200);
             restoring = true;
             placed = v.requestFocus();   // before the layout: the page then scrolls only as far as showing it needs, which is not at all when it did not move
@@ -1418,6 +1452,12 @@ public final class Library {
         apart.setChecked(PeanutsPrefs.librarySortGrouped(a));
         apart.setMinHeight(PUi.dp(a, 48));
         PUi.add(wrap, apart, 8);
+        android.widget.Switch oneRow = new android.widget.Switch(a);
+        oneRow.setText("One row of large covers");
+        oneRow.setChecked(PeanutsPrefs.libraryRow(a));
+        oneRow.setMinHeight(PUi.dp(a, 48));
+        oneRow.setOnCheckedChangeListener((x, on) -> { Haptics.play(x, Haptics.Word.CLICK); PeanutsPrefs.libraryRow(a, on); animateNext = true; render(); });
+        PUi.add(wrap, oneRow, 8);
         g.setOnCheckedChangeListener((x, id) -> {
             View v = g.findViewById(id);
             if (v == null) return;
@@ -1448,6 +1488,50 @@ public final class Library {
     private int widthDp() { Configuration c = a.getResources().getConfiguration(); return c.screenWidthDp; }
     private int fullColumns() { return widthDp() >= 700 ? 2 : 1; }
     private int coverColumns() { return widthDp() >= 700 ? 4 : widthDp() >= 540 ? 3 : 2; }
+
+    /** One of the round buttons under the one-row Home */
+    private void round(LinearLayout into, int icon, String description, String key, View.OnClickListener l) {
+        ImageView v = PUi.iconButton(a, icon, description, PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, l));
+        v.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 999), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
+        v.setOnKeyListener(shoulders);
+        focusRing(v, Color.TRANSPARENT);
+        track(v, key, null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, 56), PUi.dp(a, 56));
+        lp.leftMargin = lp.rightMargin = PUi.dp(a, 10);
+        into.addView(v, lp);
+    }
+
+    /** The one-row Home's focused game: its name over the row, its cover behind the page */
+    private void select(Row r) {
+        if (rowTitle == null) return;
+        selected = r.id();
+        rowTitle.setText(r.name());
+        backdrop(icons.get(r.id()));
+    }
+
+    /** The cover, blurred, behind the page and above the bananas; null takes it away. MainActivity.build removes it with the page's other views */
+    private void backdrop(Bitmap b) {
+        if (backdrop != null && b == null) {
+            if (backdrop.getParent() != null) ((ViewGroup) backdrop.getParent()).removeView(backdrop);
+            backdrop = null;
+        }
+        if (b == null) return;
+        View page = ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        if (!(page instanceof FrameLayout)) return;
+        FrameLayout frame = (FrameLayout) page;
+        if (backdrop == null || backdrop.getParent() != frame) {
+            backdrop = new ImageView(a);
+            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            // the page's own colour over the cover keeps the text readable, light or dark
+            backdrop.setColorFilter(PUi.col(a, R.color.bn_bg) & 0x00FFFFFF | 0x99000000, android.graphics.PorterDuff.Mode.SRC_ATOP);
+            // shortcut: below Android 12 (-PnxMinSdk) the cover is dimmed, not blurred
+            if (android.os.Build.VERSION.SDK_INT >= 31)
+                backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60, 60, android.graphics.Shader.TileMode.CLAMP));
+            frame.addView(backdrop, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        backdrop.setImageBitmap(b);
+    }
 
     /** Views in rows of cols weighted cells, 12 dp apart, rowGap dp between rows; an odd last cell keeps its width (empty cells fill the rest) */
     private void grid(List<View> cards, int cols, int rowGap) {
@@ -1585,6 +1669,10 @@ public final class Library {
         LinearLayout.LayoutParams nlp = PUi.fill();
         nlp.setMargins(p4, p4, p4, 0);
         String key = "cover:" + r.id();
+        if (rowTitle != null) {
+            n.setVisibility(View.GONE);
+            cover.setFocusableInTouchMode(true);   // a first tap selects, the next one opens
+        }
         cover.setOnFocusChangeListener((v, f) -> {
             n.setTextColor(PUi.col(a, f ? R.color.bn_banana : nameColor));   // at once: a colour animation would redraw the text every frame
             noteFocus(key, f);
@@ -1618,7 +1706,7 @@ public final class Library {
             return shoulders.onKey(v, code, ev);
         });
         View.OnFocusChangeListener focusWas = cover.getOnFocusChangeListener();
-        cover.setOnFocusChangeListener((v, f) -> { focusWas.onFocusChange(v, f); if (f) bottom(r, tap, hold); });
+        cover.setOnFocusChangeListener((v, f) -> { focusWas.onFocusChange(v, f); if (f) { select(r); bottom(r, tap, hold); } });
 
         cell.addView(cover, PUi.fill());
         cell.addView(n, nlp);
