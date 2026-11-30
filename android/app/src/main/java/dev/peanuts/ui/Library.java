@@ -1202,7 +1202,18 @@ public final class Library {
         track(sortB, "sort", null);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(PUi.dp(a, 44), PUi.dp(a, 44)); slp.leftMargin = PUi.dp(a, 4);
         slp.gravity = android.view.Gravity.CENTER_VERTICAL;
-        if (!row) top.addView(sortB, slp);
+        if (!row) {   // back to the row, one tap, where the grid button's counterpart is looked for
+            android.widget.ImageView rowB = PUi.iconButton(a, R.drawable.ic_row, "One row of large covers",
+                    PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, v -> { PeanutsPrefs.libraryRow(a, true); animateNext = true; render(); }));
+            rowB.setImageDrawable(PUi.icon(a, R.drawable.ic_row, R.color.bn_accent));
+            rowB.setOnKeyListener(shoulders);
+            focusRing(rowB, Color.TRANSPARENT);
+            track(rowB, "row", null);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(PUi.dp(a, 44), PUi.dp(a, 44)); rlp.leftMargin = PUi.dp(a, 4);
+            rlp.gravity = android.view.Gravity.CENTER_VERTICAL;
+            top.addView(rowB, rlp);
+            top.addView(sortB, slp);
+        }
         Button findB = PUi.button(a, find.isEmpty() ? "Find" : PUi.joined("Find", find), PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, v -> findDialog()));
         findB.setCompoundDrawablesRelativeWithIntrinsicBounds(PUi.icon(a, R.drawable.ic_search, R.color.bn_accent), null, null, null);
         findB.setCompoundDrawablePadding(PUi.dp(a, 6));
@@ -1268,7 +1279,7 @@ public final class Library {
             buttons.setGravity(Gravity.CENTER);
             round(buttons, R.drawable.ic_search, find.isEmpty() ? "Find" : "Find: " + find, "find", v -> findDialog());
             round(buttons, R.drawable.ic_sort, "Sort: " + LibrarySort.label(sort), "sort", v -> sortDialog());
-            round(buttons, R.drawable.ic_more, "All games as a grid", "grid", v -> { PeanutsPrefs.libraryRow(a, false); animateNext = true; render(); });
+            round(buttons, R.drawable.ic_grid, "All games as a grid", "grid", v -> { PeanutsPrefs.libraryRow(a, false); animateNext = true; render(); });
             PUi.add(box, buttons, 20);
         }
         boolean first = lastCells == 0 && !cells.isEmpty();   // the grid shows after an empty one (the first scan ended): it enters as after a filter change
