@@ -24,7 +24,7 @@ This is an unofficial fork of [igawa6/peanuts-native](https://github.com/igawa6/
 这是原版 Peanuts Native 0.1.9 的非官方分支，与原版有以下区别。
 
 **主页界面**
-- 默认是 Switch 风格的横排大封面，选中的游戏名显示在上方，封面模糊铺作背景。
+- 默认是 Switch 风格的横排大封面：选中的封面居中放大并带光晕，游戏名显示在上方，封面模糊铺作背景并淡入淡出；滑动后自动对齐到封面。
 - 底部圆形按钮：搜索、排序、切换为网格。在“排序”里打开 "One row of large covers" 可切回横排。
 - 横排模式下，第一次点封面是选中，再点一次启动。
 

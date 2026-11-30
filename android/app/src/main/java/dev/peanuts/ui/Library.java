@@ -8,6 +8,8 @@ import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.TransitionDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -161,6 +163,8 @@ public final class Library {
     private boolean focusGrid;
     // the one-row Home: the name over the row, and the game whose cover is behind the page, blurred
     private TextView rowTitle;
+    private Bitmap backdropArt;
+    private static final int ROW_GAP = 24;   // room for the focused cover, which grows by an eighth
     private String selected;
     private ImageView backdrop;
     // ---- What a rebuild keeps (the grid is torn down and built again by every render that changes something) ----
@@ -1172,6 +1176,11 @@ public final class Library {
             hlp.leftMargin = PUi.dp(a, 8);
             chipRow.addView(hideB, hlp);
         }
+        if (row) for (int i = 0; i < chipRow.getChildCount(); i++) {   // quieter: the covers are the page
+            View c = chipRow.getChildAt(i);
+            if (c instanceof Button) ((Button) c).setTextSize(12);
+            if (!c.isSelected()) c.setAlpha(0.65f);
+        }
         chips.addView(chipRow, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         top.addView(chips, PUi.weight());
         if (!setup && offersBuildAll(rows)) {   // Build all that need it (issue #348): it asks first and names the games
@@ -1239,6 +1248,7 @@ public final class Library {
             rowTitle = PUi.text(a, "", 20, R.color.bn_text, 700);
             rowTitle.setSingleLine(true);
             rowTitle.setEllipsize(TextUtils.TruncateAt.END);
+            rowTitle.setGravity(Gravity.CENTER_HORIZONTAL);
             PUi.add(box, rowTitle, 16);
         }
         List<View> cells = new ArrayList<>();
@@ -1248,13 +1258,11 @@ public final class Library {
             LinearLayout strip = PUi.row(a);
             for (View v : cells) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, cell), ViewGroup.LayoutParams.WRAP_CONTENT);
-                lp.rightMargin = PUi.dp(a, PUi.GAP);
+                lp.rightMargin = PUi.dp(a, ROW_GAP);
                 strip.addView(v, lp);
             }
-            HorizontalScrollView scroller = new HorizontalScrollView(a);
-            scroller.setHorizontalScrollBarEnabled(false);
-            scroller.addView(strip);
-            PUi.add(box, scroller, 8);
+            box.setClipChildren(false);
+            PUi.add(box, new CoverRow(a, strip, PUi.dp(a, cell), PUi.dp(a, ROW_GAP), PUi.dp(a, 18)), 0);
             if (!show.isEmpty()) select(show.get(0));
             LinearLayout buttons = PUi.row(a);
             buttons.setGravity(Gravity.CENTER);
@@ -1300,6 +1308,11 @@ public final class Library {
     private void afterRender(LinearLayout chipRow, String keep, android.widget.ScrollView page, int scrollY, boolean enter, int firstRow) {
         boolean placed = focusGrid;
         focusAfterRender(chipRow);
+        if (!placed && rowTitle != null && firstCover != null && (keep == null || keyed.get(keep) == null)) {
+            View f = firstCover;
+            f.post(() -> { Haptics.quiet(200); restoring = true; f.requestFocus(); restoring = false; });
+            placed = true;
+        }
         View v = placed || keep == null ? null : keyed.get(keep);
         if (v != null && (!box.isInTouchMode() || rowTitle != null)) {
             Haptics.quiet(200);
@@ -1489,6 +1502,24 @@ public final class Library {
     private int fullColumns() { return widthDp() >= 700 ? 2 : 1; }
     private int coverColumns() { return widthDp() >= 700 ? 4 : widthDp() >= 540 ? 3 : 2; }
 
+    /** The one-row Home's covers cast a banana-coloured shadow while they are lifted */
+    private void glow(View cover) {
+        cover.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) {
+                int in = PUi.dp(a, 4);
+                o.setRoundRect(in, in, v.getWidth() - in, v.getHeight() - in, PUi.dp(a, 16));
+            }
+        });
+        cover.setOutlineSpotShadowColor(PUi.col(a, R.color.bn_banana));
+        cover.setOutlineAmbientShadowColor(PUi.col(a, R.color.bn_banana));
+    }
+
+    private void lift(View cover, boolean on) {
+        float size = on ? 1.12f : 1f;
+        cover.animate().cancel();
+        cover.animate().scaleX(size).scaleY(size).translationZ(on ? PUi.dp(a, 18) : 0).setDuration(Motion.on() && !restoring ? Motion.FOCUS : 0).start();
+    }
+
     /** One of the round buttons under the one-row Home */
     private void round(LinearLayout into, int icon, String description, String key, View.OnClickListener l) {
         ImageView v = PUi.iconButton(a, icon, description, PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, l));
@@ -1515,7 +1546,7 @@ public final class Library {
             if (backdrop.getParent() != null) ((ViewGroup) backdrop.getParent()).removeView(backdrop);
             backdrop = null;
         }
-        if (b == null) return;
+        if (b == null) { backdropArt = null; return; }
         View page = ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
         if (!(page instanceof FrameLayout)) return;
         FrameLayout frame = (FrameLayout) page;
@@ -1529,8 +1560,18 @@ public final class Library {
             if (android.os.Build.VERSION.SDK_INT >= 31)
                 backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60, 60, android.graphics.Shader.TileMode.CLAMP));
             frame.addView(backdrop, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            backdropArt = null;
         }
-        backdrop.setImageBitmap(b);
+        if (b == backdropArt) return;
+        if (backdropArt == null || !Motion.on()) backdrop.setImageBitmap(b);
+        else {
+            // from the last art itself, not the last transition: fades do not nest
+            TransitionDrawable fade = new TransitionDrawable(new Drawable[] {new BitmapDrawable(a.getResources(), backdropArt), new BitmapDrawable(a.getResources(), b)});
+            fade.setCrossFadeEnabled(true);
+            backdrop.setImageDrawable(fade);
+            fade.startTransition(Motion.EMPHASIS);
+        }
+        backdropArt = b;
     }
 
     /** Views in rows of cols weighted cells, 12 dp apart, rowGap dp between rows; an odd last cell keeps its width (empty cells fill the rest) */
@@ -1676,9 +1717,11 @@ public final class Library {
         cover.setOnFocusChangeListener((v, f) -> {
             n.setTextColor(PUi.col(a, f ? R.color.bn_banana : nameColor));   // at once: a colour animation would redraw the text every frame
             noteFocus(key, f);
-            Motion.focus(tile, f, restoring);
+            if (rowTitle == null) Motion.focus(tile, f, restoring);
+            else lift(v, f);
         });
         track(cover, key, tile);
+        if (rowTitle != null) glow(cover);
 
         // tap, long press, Y, shoulders
         Runnable tap, hold;
