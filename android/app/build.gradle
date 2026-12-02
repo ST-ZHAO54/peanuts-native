@@ -1,3 +1,13 @@
+import com.android.build.api.instrumentation.AsmClassVisitorFactory   // PEANUTS: the Chinese text (zh/strings.json)
+import com.android.build.api.instrumentation.ClassContext
+import com.android.build.api.instrumentation.ClassData
+import com.android.build.api.instrumentation.FramesComputationMode
+import com.android.build.api.instrumentation.InstrumentationParameters
+import com.android.build.api.instrumentation.InstrumentationScope
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes
+
 // The nxnative launcher: one APK with the host (libnxhost.so, built from android/host) and the launcher's JNI shim (libnxlaunch.so). No game code and no game data:
 // the user's pack and game folder stay on the phone's storage (android/README.md, android/TESTING.md)
 plugins {
@@ -672,3 +682,54 @@ if (nxGenericHost) {
     android.sourceSets.main.assets.srcDir(genRoot)
     tasks.named('preBuild') { dependsOn genProfiles }
 }
+
+// PEANUTS begin: Chinese text. zh/strings.json (class → method → English → Chinese) replaces string constants in the compiled classes, so the sources stay English
+// (the tests and upstream merges read them). A string the table does not have for its method stays English. -PnxZh=false builds without it
+interface NxZhParams extends InstrumentationParameters {
+    @InputFile @PathSensitive(PathSensitivity.NONE) RegularFileProperty getTable()
+}
+
+abstract class NxZhFactory implements AsmClassVisitorFactory<NxZhParams> {
+    private static final Map<String, Map> TABLES = new java.util.concurrent.ConcurrentHashMap<>()
+
+    private Map table() {
+        def f = parameters.get().table.get().asFile
+        TABLES.computeIfAbsent("${f}:${f.lastModified()}".toString(), { new groovy.json.JsonSlurper().parse(f, 'UTF-8') as Map })
+    }
+
+    @Override boolean isInstrumentable(ClassData data) { table().containsKey(data.className.replace('.', '/')) }
+
+    @Override ClassVisitor createClassVisitor(ClassContext context, ClassVisitor next) {
+        Map methods = table()[context.currentClassData.className.replace('.', '/')] as Map
+        new NxZhClass(next, methods)
+    }
+}
+
+class NxZhClass extends ClassVisitor {
+    private final Map methods
+    NxZhClass(ClassVisitor next, Map methods) { super(Opcodes.ASM9, next); this.methods = methods }
+    @Override MethodVisitor visitMethod(int access, String name, String desc, String signature, String[] exceptions) {
+        def mv = super.visitMethod(access, name, desc, signature, exceptions)
+        Map words = [:]
+        words.putAll((methods['*'] ?: [:]) as Map)
+        words.putAll((methods[name + desc] ?: [:]) as Map)
+        words.isEmpty() ? mv : new NxZhMethod(mv, words)
+    }
+}
+
+class NxZhMethod extends MethodVisitor {
+    private final Map words
+    NxZhMethod(MethodVisitor next, Map words) { super(Opcodes.ASM9, next); this.words = words }
+    @Override void visitLdcInsn(Object value) { super.visitLdcInsn(value instanceof String && words.containsKey(value) ? words[value] : value) }
+}
+
+def nxZhTable = file('zh/strings.json')
+if (nxApp == 'peanuts' && nxZhTable.isFile() && providers.gradleProperty('nxZh').getOrElse('true') != 'false') {
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            variant.instrumentation.transformClassesWith(NxZhFactory, InstrumentationScope.PROJECT) { it.table.set(nxZhTable) }
+            variant.instrumentation.setAsmFramesComputationMode(FramesComputationMode.COPY_FRAMES)
+        }
+    }
+}
+// PEANUTS end

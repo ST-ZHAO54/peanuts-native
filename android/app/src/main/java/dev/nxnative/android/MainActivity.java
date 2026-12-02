@@ -272,11 +272,6 @@ public final class MainActivity extends Activity {
         row.setGravity(android.view.Gravity.TOP);
         row.addView(dev.peanuts.ui.Library.headerAction(this, R.drawable.ic_wiki, "FAQ",
                 "Questions and answers", null, v -> openLink(WIKI_URL)));
-        View settings = dev.peanuts.ui.Library.headerAction(this, R.drawable.ic_settings, "Settings",
-                "Settings (X)", dev.peanuts.ui.BottomScreen.settingsGlyph(this, 14), v -> page(true));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMarginStart(Ui.dp(this, 10));
-        row.addView(settings, lp);
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         mp.setMarginStart(Ui.dp(this, 10));
         row.addView(dev.peanuts.users.ProfileButton.make(this, () -> page(true)), mp);   // the user playing now, with two users or more: Profile and switching (dev.peanuts.users)
@@ -295,7 +290,12 @@ public final class MainActivity extends Activity {
         trailing.addView(dev.peanuts.ui.Library.screensOffButton(this), sop);
         trailing.addView(headerButtons());
         // PEANUTS end
-        content.addView(dev.peanuts.ui.Library.homeHeader(Ui.header(this, Ui.badge(this, 44), "Peanuts Native", Prefs.buildId(), trailing)));   // the build identifier under the title (Prefs.buildId, the part of the overlay's build tag after the app's name), so a screenshot of Home names its build; Settings › About has the full tag   // PEANUTS: rebrand; homeHeader: the build line is no focus stop
+        View badge = Ui.badge(this, 44);   // PEANUTS: the icon opens Settings, and Home shows no build line (Settings › About has the tag)
+        badge.setOnClickListener(v -> page(true));
+        badge.setFocusable(true);
+        badge.setContentDescription("设置");
+        badge.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        content.addView(dev.peanuts.ui.Library.homeHeader(Ui.header(this, badge, "Peanuts Native", trailing)));   // PEANUTS: rebrand
         dev.peanuts.ui.BottomScreen.home(this, () -> page(true));   // PEANUTS: bottom screen (dev.peanuts.ui.BottomScreen)
         accessCard = accessCard();
         Ui.add(content, accessCard, 16);

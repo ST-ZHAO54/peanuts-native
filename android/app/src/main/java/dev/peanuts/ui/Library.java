@@ -162,7 +162,12 @@ public final class Library {
     private View firstCover;   // the grid's first cover of this render (focused after a shoulder-button filter change)
     private boolean focusGrid;
     // the one-row Home: the name over the row, and the game whose cover is behind the page, blurred
-    private TextView rowTitle;
+    private TextView rowTitle, rowPlace;
+    private LinearLayout rowTags, rowRecent;
+    private Button rowPlay;
+    private List<Row> rowShown = Collections.emptyList();
+    private Row rowSelected;
+    private final Map<String, Runnable> rowTaps = new HashMap<>(), rowHolds = new HashMap<>();   // title ID → the cover's tap and long press: the buttons under the row do the same
     private Bitmap backdropArt;
     private static final int ROW_GAP = 24;   // room for the focused cover, which grows by an eighth
     private String selected;
@@ -1141,7 +1146,8 @@ public final class Library {
 
         Motion.clear();
         box.removeAllViews();
-        rowTitle = null; selected = null; backdrop(null);
+        rowTitle = null; rowPlace = null; rowTags = null; rowRecent = null; rowPlay = null; rowSelected = null; selected = null; backdrop(null);
+        rowTaps.clear(); rowHolds.clear();
         tiles.clear(); keyed.clear();
         lostKey = null; restoreKey = null;   // the removal above is not a focus lost to restore at the next rebuild
         buildStatus = null; buildBody = null; buildPct = null; buildBar = null; buildGoOn = null; coverChip = null; coverStrip = null; firstCover = null;
@@ -1155,15 +1161,18 @@ public final class Library {
         HorizontalScrollView chips = new HorizontalScrollView(a);
         chips.setHorizontalScrollBarEnabled(false);
         LinearLayout chipRow = PUi.row(a);
-        chip(chipRow, "All " + all, ALL);
+        List<CharSequence> labels = new ArrayList<>();   // the filters, folded into one button: a row of them did not fit
+        List<Integer> which = new ArrayList<>();
+        labels.add("All " + all); which.add(ALL);
         if (building > 0) {
             SpannableString s = new SpannableString("Building " + building);
             if (filter != BUILDING) s.setSpan(new ForegroundColorSpan(PUi.col(a, R.color.bn_banana)), 9, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);   // the count in banana: something runs
-            chip(chipRow, s, BUILDING);
+            labels.add(s); which.add(BUILDING);
         }
-        chip(chipRow, "Ready " + ready, READY);
-        chip(chipRow, "Build needed " + toBuild, BUILD);
-        chip(chipRow, a.getString(R.string.not_supported_yet) + " " + noProfile, NO_PROFILE);
+        labels.add("Ready " + ready); which.add(READY);
+        labels.add("Build needed " + toBuild); which.add(BUILD);
+        labels.add(a.getString(R.string.not_supported_yet) + " " + noProfile); which.add(NO_PROFILE);
+        filterButton(chipRow, labels, which);
         if (hidden > 0) {
             // Found in review: lets the player see and remove a confirmed-missing (or currently unreachable) game themselves, through upstream's
             // own "Game file gone → Remove" dialog, instead of this code ever deleting the record on its own
@@ -1175,11 +1184,6 @@ public final class Library {
             LinearLayout.LayoutParams hlp = PUi.wrap();
             hlp.leftMargin = PUi.dp(a, 8);
             chipRow.addView(hideB, hlp);
-        }
-        if (row) for (int i = 0; i < chipRow.getChildCount(); i++) {   // quieter: the covers are the page
-            View c = chipRow.getChildAt(i);
-            if (c instanceof Button) ((Button) c).setTextSize(12);
-            if (!c.isSelected()) c.setAlpha(0.65f);
         }
         chips.addView(chipRow, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         top.addView(chips, PUi.weight());
@@ -1202,6 +1206,18 @@ public final class Library {
         track(sortB, "sort", null);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(PUi.dp(a, 44), PUi.dp(a, 44)); slp.leftMargin = PUi.dp(a, 4);
         slp.gravity = android.view.Gravity.CENTER_VERTICAL;
+        if (row) {
+            android.widget.ImageView gridB = PUi.iconButton(a, R.drawable.ic_grid, "以网格显示全部游戏",
+                    PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, v -> { PeanutsPrefs.libraryRow(a, false); animateNext = true; render(); }));
+            gridB.setImageDrawable(PUi.icon(a, R.drawable.ic_grid, R.color.bn_accent));
+            gridB.setOnKeyListener(shoulders);
+            focusRing(gridB, Color.TRANSPARENT);
+            track(gridB, "grid", null);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(PUi.dp(a, 44), PUi.dp(a, 44)); glp.leftMargin = PUi.dp(a, 4);
+            glp.gravity = android.view.Gravity.CENTER_VERTICAL;
+            top.addView(gridB, glp);
+            top.addView(sortB, slp);
+        }
         if (!row) {   // back to the row, one tap, where the grid button's counterpart is looked for
             android.widget.ImageView rowB = PUi.iconButton(a, R.drawable.ic_row, "One row of large covers",
                     PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, v -> { PeanutsPrefs.libraryRow(a, true); animateNext = true; render(); }));
@@ -1221,7 +1237,7 @@ public final class Library {
         focusRing(findB, Color.TRANSPARENT);
         track(findB, "find", null);
         LinearLayout.LayoutParams flp = PUi.wrap(); flp.leftMargin = PUi.dp(a, 8);
-        if (!row) top.addView(findB, flp);
+        top.addView(findB, flp);
         PUi.add(box, top, setup ? 16 : 2);
         TextView note = null;   // the scan's line, or the empty library's: it fades in when the last rebuild did not have it
         if (scanning) {
@@ -1252,15 +1268,16 @@ public final class Library {
             return;
         }
 
-        // one row: a cover is under half the screen's height, so the name, the row and the buttons fit a landscape handheld
+        // one row: a cover is under half the screen's height in landscape, so the row and what is under it fit a handheld
         int cell = row ? Math.max(130, Math.min(220, a.getResources().getConfiguration().screenHeightDp * 45 / 100)) + 8
                 : (Math.min(widthDp(), 900) - 40 - PUi.GAP * (cols - 1)) / cols;   // Banana's 20 dp gutters and 12 dp gaps
+        boolean tall = a.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
         if (row) {
-            rowTitle = PUi.text(a, "", 20, R.color.bn_text, 700);
+            if (tall) cell = Math.max(160, Math.min(300, widthDp() * 62 / 100)) + 8;
+            rowTitle = PUi.text(a, "", tall ? 26 : 22, R.color.bn_text, 800);   // made before the covers: they read it as "this is the row"
             rowTitle.setSingleLine(true);
             rowTitle.setEllipsize(TextUtils.TruncateAt.END);
-            rowTitle.setGravity(Gravity.CENTER_HORIZONTAL);
-            PUi.add(box, rowTitle, 16);
+            rowTitle.setGravity(tall ? Gravity.CENTER_HORIZONTAL : Gravity.START);
         }
         List<View> cells = new ArrayList<>();
         for (Row r : show) cells.add(coverCell(r, cell));
@@ -1273,14 +1290,9 @@ public final class Library {
                 strip.addView(v, lp);
             }
             box.setClipChildren(false);
-            PUi.add(box, new CoverRow(a, strip, PUi.dp(a, cell), PUi.dp(a, ROW_GAP), PUi.dp(a, 18)), 0);
-            if (!show.isEmpty()) select(show.get(0));
-            LinearLayout buttons = PUi.row(a);
-            buttons.setGravity(Gravity.CENTER);
-            round(buttons, R.drawable.ic_search, find.isEmpty() ? "Find" : "Find: " + find, "find", v -> findDialog());
-            round(buttons, R.drawable.ic_sort, "Sort: " + LibrarySort.label(sort), "sort", v -> sortDialog());
-            round(buttons, R.drawable.ic_grid, "All games as a grid", "grid", v -> { PeanutsPrefs.libraryRow(a, false); animateNext = true; render(); });
-            PUi.add(box, buttons, 20);
+            PUi.add(box, new CoverRow(a, strip, PUi.dp(a, cell), PUi.dp(a, ROW_GAP), PUi.dp(a, 18)), 4);
+            rowShown = show;
+            if (!show.isEmpty()) rowDetails(tall);
         }
         boolean first = lastCells == 0 && !cells.isEmpty();   // the grid shows after an empty one (the first scan ended): it enters as after a filter change
         lastCells = cells.size();
@@ -1375,16 +1387,21 @@ public final class Library {
         else { lostKey = key; lostAt = android.os.SystemClock.uptimeMillis(); }
     }
 
-    private void chip(LinearLayout row, CharSequence label, int which) {
-        boolean on = filter == which;
-        Button c = PUi.button(a, label, on ? PUi.Kind.PRIMARY : PUi.Kind.TONAL, v -> { Haptics.play(v, Haptics.Word.CLICK); filter = which; animateNext = true; render(); });
-        c.setSelected(on);
+    /** The filter in use, as one button; a tap lists them all with their counts (L/R still step through them) */
+    private void filterButton(LinearLayout row, List<CharSequence> labels, List<Integer> which) {
+        int now = Math.max(0, which.indexOf(filter));
+        Button c = PUi.button(a, new android.text.SpannableStringBuilder(labels.get(now)).append("  ▾"), PUi.Kind.TONAL, v -> {
+            Haptics.play(v, Haptics.Word.CLICK);
+            new AlertDialog.Builder(a).setSingleChoiceItems(labels.toArray(new CharSequence[0]), now, (d, i) -> {
+                d.dismiss();
+                filter = which.get(i); animateNext = true; render();
+            }).show();
+        });
+        c.setSelected(true);   // focusAfterRender's fallback
         c.setOnKeyListener(shoulders);
-        focusRing(c, PUi.col(a, on ? R.color.bn_banana : R.color.bn_tint));
-        track(c, "chip:" + which, null);
-        LinearLayout.LayoutParams lp = PUi.wrap();
-        if (row.getChildCount() > 0) lp.leftMargin = PUi.dp(a, 8);
-        row.addView(c, lp);
+        focusRing(c, PUi.col(a, R.color.bn_tint));
+        track(c, "chip:filter", null);
+        row.addView(c, PUi.wrap());
     }
 
     /** The covers' focus ring on a filter-row button, at its edge; a filled button's fill steps inside it */
@@ -1531,24 +1548,101 @@ public final class Library {
         cover.animate().scaleX(size).scaleY(size).translationZ(on ? PUi.dp(a, 18) : 0).setDuration(Motion.on() && !restoring ? Motion.FOCUS : 0).start();
     }
 
-    /** One of the round buttons under the one-row Home */
-    private void round(LinearLayout into, int icon, String description, String key, View.OnClickListener l) {
-        ImageView v = PUi.iconButton(a, icon, description, PUi.Kind.QUIET, Haptics.on(Haptics.Word.CLICK, l));
-        v.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 999), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
-        v.setOnKeyListener(shoulders);
-        focusRing(v, Color.TRANSPARENT);
-        track(v, key, null);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, 56), PUi.dp(a, 56));
-        lp.leftMargin = lp.rightMargin = PUi.dp(a, 10);
-        into.addView(v, lp);
-    }
 
     /** The one-row Home's focused game: its name over the row, its cover behind the page */
     private void select(Row r) {
         if (rowTitle == null) return;
         selected = r.id();
+        rowSelected = r;
         rowTitle.setText(r.name());
         backdrop(icons.get(r.id()));
+        if (rowTags == null) return;   // rowDetails fills them once the views are there
+        int st = r.status();
+        rowTags.removeAllViews();
+        tag(isBuilding(r) ? "正在编译" : st == READY ? "● 可以游玩" : st == BUILD ? "需要编译" : "暂不支持", st == READY ? R.color.bn_leaf : R.color.bn_danger);
+        long ms = playMs(r);
+        if (ms >= 60_000) tag(ms < 3_600_000 ? "已玩 " + ms / 60_000 + " 分钟" : "已玩 " + ms / 3_600_000 + " 小时 " + ms / 60_000 % 60 + " 分", R.color.bn_text_2);
+        if (r.used() > 0) tag("上次：" + android.text.format.DateFormat.format("M月d日", r.used()), R.color.bn_text_2);
+        rowPlay.setText(isBuilding(r) ? "查看编译进度" : st == READY ? "▶  开始游戏" : st == BUILD ? "编译游戏" : "查看原因");
+        rowPlace.setText((rowShown.indexOf(r) + 1) + " / " + rowShown.size());
+    }
+
+    private void tag(String text, int color) {
+        TextView t = PUi.text(a, text, 13, color, 600);
+        t.setBackground(PUi.round(PUi.col(a, R.color.bn_card), PUi.dp(a, 999), PUi.col(a, R.color.bn_card_stroke), PUi.dp(a, 1)));
+        t.setPadding(PUi.dp(a, 12), PUi.dp(a, 5), PUi.dp(a, 12), PUi.dp(a, 5));
+        LinearLayout.LayoutParams lp = PUi.wrap();
+        lp.rightMargin = PUi.dp(a, 8);
+        rowTags.addView(t, lp);
+    }
+
+    /** Under the row: the focused game's name and facts, Play and Manage, then the recently played covers (portrait) or the gamepad's keys (landscape) */
+    private void rowDetails(boolean tall) {
+        rowPlace = PUi.text(a, "", 13, R.color.bn_text_2, 600);
+        rowPlace.setGravity(Gravity.CENTER_HORIZONTAL);
+        PUi.add(box, rowPlace, 0);
+        rowTags = PUi.row(a);
+        rowTags.setGravity(tall ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+        rowPlay = PUi.button(a, "", PUi.Kind.PRIMARY, Haptics.on(Haptics.Word.HEAVY, v -> runFor(rowTaps)));
+        rowPlay.setTextSize(17);
+        focusRing(rowPlay, PUi.col(a, R.color.bn_banana));
+        track(rowPlay, "play", null);
+        Button manageB = PUi.button(a, "管理", PUi.Kind.TONAL, Haptics.on(Haptics.Word.CLICK, v -> runFor(rowHolds)));
+        focusRing(manageB, PUi.col(a, R.color.bn_tint));
+        track(manageB, "manage", null);
+        rowPlay.setOnKeyListener(shoulders);
+        manageB.setOnKeyListener(shoulders);
+        if (tall) {
+            PUi.add(box, rowTitle, 6);
+            PUi.add(box, rowTags, 8);
+            PUi.add(box, rowPlay, 16);
+            PUi.add(box, manageB, 8);
+        } else {
+            LinearLayout facts = new LinearLayout(a);
+            facts.setOrientation(LinearLayout.VERTICAL);
+            facts.addView(rowTitle, PUi.fill());
+            PUi.add(facts, rowTags, 6);
+            LinearLayout line = PUi.row(a);
+            line.addView(facts, PUi.weight());
+            line.addView(rowPlay, new LinearLayout.LayoutParams(PUi.dp(a, 190), PUi.dp(a, 52)));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(PUi.dp(a, 96), PUi.dp(a, 52)); mlp.leftMargin = PUi.dp(a, 10);
+            line.addView(manageB, mlp);
+            PUi.add(box, line, 0);
+        }
+        select(rowSelected != null ? rowSelected : rowShown.get(0));
+        if (!tall) {
+            TextView keys = PUi.small(a, "A 开始    Y 管理    L / R 切换分类    X 设置");
+            keys.setGravity(Gravity.END);
+            PUi.add(box, keys, 14);
+            return;
+        }
+        List<Row> recent = new ArrayList<>();
+        for (Row r : rowShown) if (r.used() > 0) recent.add(r);
+        recent.sort((x, y) -> Long.compare(y.used(), x.used()));
+        if (recent.size() < 2) return;
+        PUi.add(box, PUi.small(a, "最近玩过"), 18);
+        rowRecent = PUi.row(a);
+        int size = (widthDp() - 40 - 3 * PUi.GAP) / 4;
+        for (Row r : recent.subList(0, Math.min(4, recent.size()))) {
+            TextView tile = PUi.tile(a, r.name(), size);
+            Bitmap bm = icons.get(r.id());
+            if (bm != null) PUi.tileIcon(tile, bm);
+            tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+            tile.setContentDescription(r.name());
+            tile.setFocusable(true);
+            tile.setOnKeyListener(shoulders);
+            // brings its cover to the middle of the row and selects it; the next tap there, or Play, starts it
+            tile.setOnClickListener(v -> { Haptics.play(v, Haptics.Word.CLICK); View c = keyed.get("cover:" + r.id()); if (c != null) c.requestFocus(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(PUi.dp(a, size), PUi.dp(a, size));
+            lp.rightMargin = PUi.dp(a, PUi.GAP);
+            rowRecent.addView(tile, lp);
+        }
+        PUi.add(box, rowRecent, 8);
+    }
+
+    private void runFor(Map<String, Runnable> actions) {
+        Runnable r = selected == null ? null : actions.get(selected);
+        if (r != null) r.run();
     }
 
     /** The cover, blurred, behind the page and above the bananas; null takes it away. MainActivity.build removes it with the page's other views */
@@ -1748,6 +1842,7 @@ public final class Library {
             if (!building) Motion.press(tile);
             tap.run();
         });
+        if (rowTitle != null) { rowTaps.put(r.id(), tap); rowHolds.put(r.id(), hold); }
         cover.setOnLongClickListener(v -> { hold.run(); return true; });   // the system plays its own long-press haptic for a true: nothing added, or it plays twice
         // Y: second action; Stop on a running build while the bottom screen shows
         cover.setOnKeyListener((v, code, ev) -> {
