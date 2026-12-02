@@ -1335,23 +1335,49 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
 // PEANUTS: DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
-// every scene (the beat, dm/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 0 elsewhere as before
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", !V.perf_hint && g_kg_host ? 1 : 0) : -1; }
+// every scene (the beat, dm/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 3 elsewhere (this fork: the demand floor below, not the fixed one)
+static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", !V.perf_hint && g_kg_host ? 1 : 3) : -1; }
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
+// DM_VK_GPU_FLOOR_AUTO=3: the tail floor (2) at a level that follows the GPU's own work. Once a frame (vka_gpu_floor) the p90 of the last 30 frames' GPU busy time is held
+// against the period the frame aims at: over 70 % raises the level a step, under 35 % for 60 frames since the last change lowers it one, down to 0 (the governor). A game
+// with 4-5 ms of GPU work in a 33 ms frame then does not hold the highest clock
+double mtl_gpu_ms(uint64_t f);
+static _Atomic int g_demand = -1;   // the level, read by the submitting and the completion thread; -1: not decided yet
+static void floor_demand(int top, uint64_t f) {
+    static uint64_t last_f, changed_f;
+    int cur = atomic_load(&g_demand);
+    if (cur < 0 || cur > top) { cur = top; atomic_store(&g_demand, cur); }
+    if (f == last_f) return;
+    last_f = f;
+    g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
+    uint64_t v[30]; int n = 0;
+    for (uint64_t g = f > 10 ? f - 10 : 0; g > 0 && g + 40 > f && n < 30; g--) { double gm = mtl_gpu_ms(g); if (gm > 0) v[n++] = (uint64_t)(gm * 1000.0); }
+    if (n < 20) return;   // no GPU times (yet, or from this driver): the level stays
+    qsort(v, n, sizeof *v, cmp_u64);
+    double p90 = v[n * 9 / 10] / 1000.0, per = vka_floor_period_ns() / 1e6;
+    int was = cur;
+    if (p90 > per * 0.70) cur = cur + 25 > top ? top : cur + 25;
+    else if (p90 < per * 0.35 && f - changed_f >= 60) cur = cur - 25 < 0 ? 0 : cur - 25;
+    if (cur == was) return;
+    changed_f = f; atomic_store(&g_demand, cur);
+    if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor (demand) %d -> %d %%: frame %llu, GPU p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per);
+}
+static int floor_tail_level(void) { int top = floor_top(), d = atomic_load(&g_demand); return floor_mode() == 3 && d >= 0 && d < top ? d : top; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
 // the game could run at. Before 2026-11-05 there was no floor at all there: on Turnip DKB stayed at 20 fps with 33-36 ms of GPU time a frame, as the system driver did with
 // DM_VK_GPU_FLOOR=0. It has no level: DM_VK_GPU_FLOOR > 0 turns it on, 0 off, as does DM_VK_GPU_FLOOR_ADPF=0 (live); DM_VK_ADPF_SPAN set explicitly decides the reports. On the Adreno 840 with Turnip it did not raise the GPU clock (282-646 MHz, mean 380; 2026-11-05)
 int vka_floor_adpf(void) { return !V.perf_hint && !g_kg_n && floor_top() > 0 && VKA_ENV("DM_VK_GPU_FLOOR_ADPF", 1); }
-int vka_floor_tail_add(void) { if (floor_mode() != 2) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
-void vka_floor_commit(int counted) { if (counted) floor_set_(floor_top(), 1, 0); }   // before that submission is handed to the queue
+int vka_floor_tail_add(void) { int m = floor_mode(); if (m != 2 && m != 3) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
+void vka_floor_commit(int counted) { if (counted) floor_set_(floor_tail_level(), 1, 0); }   // before that submission is handed to the queue
 void vka_floor_done(int counted) {     // the completion thread, that submission done
     if (!counted) return;
     atomic_fetch_sub(&g_tail_n, 1);
-    if (floor_mode() == 2) floor_set_(floor_top(), 1, 0);
+    int m = floor_mode(); if (m == 2 || m == 3) floor_set_(floor_tail_level(), 1, 0);
 }
 void vka_gpu_floor(void) {
-    int mode = floor_mode(); if (mode < 0 || mode == 2) return;
+    int mode = floor_mode(); if (mode == 3) { uint64_t vka_frame(void); floor_demand(floor_top(), vka_frame()); }
+    if (mode < 0 || mode == 2 || mode == 3) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();

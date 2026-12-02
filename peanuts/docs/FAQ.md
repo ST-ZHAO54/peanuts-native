@@ -543,7 +543,7 @@ The game's page › **Graphics** › **Display** (the **Performance** tab on a n
 
 ### Is there a CRT look?
 
-Yes. Settings › Graphics › **CRT filter** is **Off**, **Scanlines**, **CRT** (scanlines, a mask and a vignette) or **Curved CRT** for every game; each game can have its own in its page's **Graphics** area. The in-game panel's **Display** tab changes it while you play.
+No: this fork replaces the CRT filter with its own screen filters (a game's settings › **Filters**, and the in-game panel's **Display** tab).
 
 ### Can I play on a TV or monitor?
 
