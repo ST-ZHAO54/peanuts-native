@@ -184,6 +184,8 @@ public final class Library {
     private HomeShelf shelf;             // Row's and Carousel's strip, null in the other views
     private List<Cover> shelfCovers = Collections.emptyList();
     private LinearLayout facts;          // the chosen game's facts at the large cover
+    private ImageView backdrop;          // the chosen cover, blurred, behind the page (Row and Carousel)
+    private Bitmap backdropArt;
     private LinearLayout stage;          // Row and Carousel: the strip and its facts, between the tabs and the key bar (stageBox)
     private boolean stageLocked;         // the stage holds the page at its top (stageBox; let go when even the least cover does not fit, fit)
     private LinearLayout keyBar;         // Row and Carousel on a wide screen with a controller: what A and Y do, at the bottom as on a console's home
@@ -559,6 +561,7 @@ public final class Library {
                 UI.post(() -> {
                     if (icons.containsKey(id)) return;
                     icons.put(id, b);
+                    if (current != null && current.backdrop != null && id.equals(current.chosenId)) current.backdrop(b);   // PEANUTS: the chosen cover's art arrives
                     BottomScreen.icon(id, b);
                     Library l = current; TextView tile = l == null ? null : l.tiles.get(id);
                     if (tile != null) Motion.cover(tile, b);   // a tile on screen crossfades to its art; a tile built from now on has it at once
@@ -601,7 +604,7 @@ public final class Library {
                 File f = LibraryScanner.icon(a, x);
                 Bitmap b = f == null ? null : BitmapFactory.decodeFile(f.getPath());
                 if (b == null) continue;
-                UI.post(() -> { icons.put(x.titleId, b); BottomScreen.icon(x.titleId, b); TextView tile = tiles.get(x.titleId); if (tile != null) Motion.cover(tile, b); });
+                UI.post(() -> { icons.put(x.titleId, b); if (backdrop != null && x.titleId.equals(chosenId)) backdrop(b); BottomScreen.icon(x.titleId, b); TextView tile = tiles.get(x.titleId); if (tile != null) Motion.cover(tile, b); });
             }
             GamePictures.sync(a, t, list);   // the frontend's covers and banners (Settings › Library › Frontend pictures), after the game's own are kept
             if (!catalogFetched) {
@@ -1335,6 +1338,7 @@ public final class Library {
 
         Motion.clear();
         box.removeAllViews();
+        backdrop(null);
         tiles.clear(); keyed.clear(); coverOf.clear(); paneBox = null; chosenCell = null; gridInto = null;
         if (lazy != null) { lazy.stop(); lazy = null; }
         lostKey = null; restoreKey = null;   // the removal above is not a focus lost to restore at the next rebuild
@@ -2456,6 +2460,47 @@ public final class Library {
      * screen (no bottom screen for its card: a phone, a tablet, the Thor with its second screen off, a TV) its play time and its buttons too, nothing copied
      * from the bottom screen. Row on one wide screen puts them beside the large cover, over the small ones; the buttons go under it
      */
+    /** PEANUTS: a cover's banana-coloured shadow (Row and Carousel) */
+    private void glow(View cover) {
+        cover.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), PUi.dp(a, 16)); }
+        });
+        cover.setElevation(PUi.dp(a, 10));
+        cover.setOutlineSpotShadowColor(PUi.col(a, R.color.bn_banana));
+        cover.setOutlineAmbientShadowColor(PUi.col(a, R.color.bn_banana));
+    }
+
+    /** PEANUTS: the cover, blurred, behind the page and above the bananas; null takes it away. MainActivity.build removes it with the page's other views */
+    private void backdrop(Bitmap b) {
+        if (backdrop != null && b == null) {
+            if (backdrop.getParent() != null) ((ViewGroup) backdrop.getParent()).removeView(backdrop);
+            backdrop = null;
+        }
+        if (b == null) { backdropArt = null; return; }
+        View page = ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        if (!(page instanceof FrameLayout)) return;
+        FrameLayout frame = (FrameLayout) page;
+        if (backdrop == null || backdrop.getParent() != frame) {
+            backdrop = new ImageView(a);
+            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            backdrop.setColorFilter(PUi.col(a, R.color.bn_bg) & 0x00FFFFFF | 0x99000000, android.graphics.PorterDuff.Mode.SRC_ATOP);   // the page's own colour keeps the text readable
+            backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60, 60, android.graphics.Shader.TileMode.CLAMP));
+            frame.addView(backdrop, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            backdropArt = null;
+        }
+        if (b == backdropArt) return;
+        if (backdropArt == null || !Motion.on()) backdrop.setImageBitmap(b);
+        else {   // from the last art itself, not the last transition: fades do not nest
+            android.graphics.drawable.TransitionDrawable fade = new android.graphics.drawable.TransitionDrawable(new android.graphics.drawable.Drawable[] {
+                    new android.graphics.drawable.BitmapDrawable(a.getResources(), backdropArt), new android.graphics.drawable.BitmapDrawable(a.getResources(), b)});
+            fade.setCrossFadeEnabled(true);
+            backdrop.setImageDrawable(fade);
+            fade.startTransition(Motion.EMPHASIS);
+        }
+        backdropArt = b;
+    }
+
     private void shelf(List<Row> show) {
         if (show.isEmpty()) return;
         boolean carousel = view == HomeViews.CAROUSEL, upright = heightDp() > widthDp(), beside = !upright && !carousel;   // Row on a wide screen: the name over the small covers
@@ -2470,6 +2515,7 @@ public final class Library {
                 View c = k.frame.getChildAt(i);
                 if (c == k.tile || c instanceof CoverMarks.Tape) c.setLayoutParams(new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
+            glow(k.frame);   // PEANUTS: a banana-coloured shadow
             ks.add(k); views.add(k.frame); ids.add(r.id());
         }
         shelfCovers = ks;
@@ -2480,6 +2526,7 @@ public final class Library {
                 if (shelf != made[0] || i < 0 || i >= ks.size()) return;
                 Cover k = ks.get(i);
                 chosenId = k.r.id();
+                backdrop(icons.get(chosenId));   // PEANUTS: the chosen cover, blurred behind the page
                 fillFacts(k);
                 if (made[0].isFocused() || byUser) bottom(k.r, k.tap, k.hold);
             }
@@ -2496,6 +2543,7 @@ public final class Library {
         shelf = sh;
         sh.set(views, at, PUi.dp(a, big), PUi.dp(a, small), PUi.dp(a, carousel ? 16 : 14));
         chosenId = ids.get(at);
+        backdrop(icons.get(chosenId));   // PEANUTS
         sh.setFocusedByDefault(true);   // a controller's first focus on Home: the strip (homeHeader)
         if (firstCover == null) firstCover = sh;
         track(sh, "shelf", null);

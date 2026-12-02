@@ -23,17 +23,24 @@
 
 ## This fork's changes / 与原版的区别 <!-- PEANUTS -->
 
-This is an unofficial fork of [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), merged with upstream 0.1.10. The rest of this page is the original README.
+This is an unofficial fork of [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), merged with 0.1.10. The rest of this page is the original README.
 
-这是原版 Peanuts Native 的非官方分支，已合并上游 0.1.10，与原版的区别如下。
+这是原版 Peanuts Native 的非官方分支，已合并原版 0.1.10，与原版的区别如下。
 
-- **中文界面：** 编译时用 `android/app/zh/strings.json` 把界面文字换成中文，源码保持英文。用 `-PnxZh=false` 可以编出英文版。上游新增的界面文字暂时还是英文。
-- **主页顶部：** 左上角图标点开是设置，标题下的版本号已去掉。
-- **陀螺仪瞄准：** 手机陀螺仪映射到 1P 右摇杆，可按游戏单独开启和调参数。
-- **体感默认值：** 手柄自带陀螺仪默认关闭，默认使用手机陀螺仪；体感灵敏度默认 100 %，并带平滑。
-- **游戏配置：** 编入 `dm/games` 里全部 Switch 1 配置，不只是发布列表里的游戏（能编译不代表都能正常运行）。
+- **中文界面：** 编译时用 `android/app/zh/strings.json` 换成中文，源码保持英文；原版新增的文字仍有不少是英文。`-PnxZh=false` 可编出英文版。
+- **主页：** 横排和轮播视图里，选中的封面模糊铺作背景，封面带光晕；左上角图标打开设置，标题下不显示版本号。
+- **应用图标：** 原创的花生芽精灵。
+- **画面：** 画质预设（分辨率倍率和超分一起设置）和屏幕滤镜（FXAA、CAS、色彩等，可在游戏中调整）。
+- **操作：** 手机陀螺仪瞄准（1P 右摇杆）；手柄体感默认关闭；体感灵敏度默认 100 %，并带平滑。
+- **游戏配置：** 用 `build-fork.sh` 编译时编入全部 Switch 1 配置（能编译不代表能正常运行）。
 
-**In English:** a Chinese UI applied at build time (`-PnxZh=false` for English), Settings on the header icon with no build line, phone gyro aim, phone-first motion defaults, and every Switch 1 profile in `dm/games` built in.
+**更新到原版新版本：**
+
+1. `sh peanuts/scripts/sync-upstream.sh`：拉取并合并原版代码，有冲突会列出文件。
+2. 下载原版新版 APK，再运行 `sh peanuts/scripts/build-fork.sh --stage <APK> <新文件夹>` 取出编译素材。
+3. `NX_STAGE=<新文件夹> sh peanuts/scripts/build-fork.sh`：编译。
+
+**In English:** Chinese text at build time, a blurred cover backdrop in Row and Carousel, an original icon, picture presets and screen filters, phone gyro aim, and every Switch 1 profile with `build-fork.sh`. To update: `sync-upstream.sh`, then a new stage from the official APK, then `build-fork.sh`.
 
 ## What it is
 

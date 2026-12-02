@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     private View accessCard;
     private BananaBackgroundView bananas;   // the drifting bananas behind the screen
     private TextView poppedText;   // Settings › About: "Bananas Popped: n" (null when Settings is not shown)
-    private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow;
+    private Ui.Setting overlayRow, resRow, capRow, upsRow, sharpRow, presetRow, drsRow, lsfgRow, gpuRow, updateRow, timeRow;
     private boolean resumed, settingsPage;
     private boolean advancedOpen;   // the Advanced page (AdvancedPage) is open over Settings or a game's page
     private String advancedTitleId, advancedName;   // its game (null: Settings' page for every game)
@@ -380,6 +380,8 @@ public final class MainActivity extends Activity {
         capRow = new Ui.Setting(this, "⏱️", "Frame rate cap", v -> fpsCap()).chevron(this);
         perf.addView(capRow.view);
         perf.addView(ScreenMode.defaultRow(this).view);   // PEANUTS: Console mode's default for every game
+        presetRow = new Ui.Setting(this, "🎚️", "Picture preset", v -> pickPicturePreset()).note("The Resolution scale and Upscaler defaults for every game; a game with its own choices keeps them.").chevron(this);   // PEANUTS: Resolution scale and Upscaler together (PicturePresets)
+        perf.addView(presetRow.view);
         perf.addView(ResScale.defaultRow(this).view);   // PEANUTS: Resolution scale's default for every game
         ctl.addView(new Ui.Setting(this, "📳", "Rumble", null).toggle(this, Prefs.rumble(this), (b, on) -> Prefs.rumbleDefault(this, on))
                 .value("On the controller, or the phone without one").view);
@@ -486,6 +488,7 @@ public final class MainActivity extends Activity {
         resRow.value(resLabel());
         capRow.value(capLabel(Prefs.fpsCap(this)));
         upsRow.value(GameUpscaler.MODES[GameUpscaler.mode(this)]);
+        if (presetRow != null) presetRow.value(PicturePresets.shortName(PicturePresets.find(ResScale.global(this), GameUpscaler.mode(this))));   // PEANUTS: PicturePresets
         sharpRow.value(GameUpscaler.sharpName(GameUpscaler.sharp(this)));
         sharpRow.view.setVisibility(GameUpscaler.mode(this) == GameUpscaler.MODE_FSR ? View.VISIBLE : View.GONE);
         drsRow.value(Prefs.DRS_NAMES[Prefs.drs(this)]);
@@ -1715,6 +1718,24 @@ public final class MainActivity extends Activity {
     }
     private static String touchLabel(int m) { return m == TouchControls.MODE_AUTO ? "Auto: hidden while a controller is connected" : TouchControls.MODE_NAMES[m]; }
     private static String rotationLabel(boolean auto) { return auto ? "Automatic: the game follows the phone's rotation, portrait too" : "Landscape: the game window stays horizontal on a phone"; }
+    /** PEANUTS: one choice for the default Resolution scale and Upscaler (PicturePresets); Custom when the two rows hold another pair */
+    private void pickPicturePreset() {
+        String[] labels = new String[PicturePresets.count() + 1];
+        labels[0] = "Custom (the rows below)";
+        System.arraycopy(PicturePresets.NAMES, 0, labels, 1, PicturePresets.count());
+        int cur = PicturePresets.find(ResScale.global(this), GameUpscaler.mode(this));
+        new PadFocus.Builder(this).setTitle("Picture preset")
+                .setSingleChoiceItems(labels, cur + 1, (d, w) -> {
+                    if (w > 0) {
+                        int i = w - 1;
+                        ResScale.global(this, PicturePresets.quarters(i));
+                        GameUpscaler.modeDefault(this, PicturePresets.upscaler(i));
+                    }
+                    refreshSettings();
+                    d.dismiss();
+                }).setNegativeButton("Cancel", null).show();
+    }
+
     /** A default's choice in Settings (no "Default" entry: this is the default) */
     private void pick(String title, String[] items, int cur, java.util.function.IntConsumer set) {
         new PadFocus.Builder(this).setTitle(title).setSingleChoiceItems(items, cur, (d, w) -> { set.accept(w); refreshSettings(); d.dismiss(); }).setNegativeButton("Cancel", null).show();

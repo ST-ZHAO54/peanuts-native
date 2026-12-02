@@ -20,6 +20,7 @@
 #include "game_profile.h"
 #endif
 #include "vka_present_fit.h"
+#include "vka_present_filters.h"   // PEANUTS: the ReShade-style screen filters (DM_VK_FILTERS)
 #include "vka_ovl.h"
 #include "vka_panel.h"   // PEANUTS: the panel's measured refresh grid (DM_VK_PACE_PANEL, DM_VK_PRESENT_GRID)
 #include <android/native_window.h>
@@ -104,6 +105,7 @@ static uint64_t g_fg_acq_ns, g_fg_gpu_ns;   // PEANUTS(upstream-candidate): pres
 static int g_recreate;
 static struct { uint64_t n; double t; } g_pres[PRING];
 static VkSurfaceTransformFlagBitsKHR g_pre = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;   // the swapchain's preTransform
+static int g_swap_copy;   // this swapchain allows TRANSFER_SRC (the filters's copy of the presented image)
 static VkImageView g_sview[MAXIMG];   // the swapchain images as colour attachments (pre-rotation, FSR, the overlay)
 static int g_sview_fsr;   // this swapchain made its views for FSR: a missing view then failed, and a new swapchain would not have it either
 static int g_fps_set; static unsigned g_refresh_n;
@@ -585,6 +587,113 @@ static int sgsr_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
 }
 // PEANUTS end
 
+// ---------- Bannerlator's screen filters: a copy of the presented image, then one pass (vka_present_filters.h) ---------- PEANUTS
+// DM_VK_FILTERS=mode,a,b,c,d (live; filters/filters.frag): mode 0 is off, 1 FXAA, 2 CAS, 3 Fake HDR, 4 Toon, 5 NTSC, 6 Deband, 7 Color (brightness, contrast, gamma,
+// saturation). The pass reads an offscreen copy of the swapchain image, because a presented image cannot be sampled while it is the pass's target; the overlay is drawn
+// after it, so the overlay keeps its colours. The copy is one image per frame
+static struct { int state; VkFormat fmt; VkPipeline pipe; VkPipelineLayout lay; VkDescriptorSetLayout dsl; VkDescriptorPool pool; VkDescriptorSet set[NFRAME]; VkSampler samp;
+                VkImage img[NFRAME]; VkDeviceMemory mem[NFRAME]; VkImageView view[NFRAME]; VkFormat ifmt[NFRAME]; uint32_t w[NFRAME], h[NFRAME]; } g_filters;
+static int filters_values(float p[5]) {
+    const char *e = getenv("DM_VK_FILTERS");
+    if (!e || !*e) return 0;
+    float m, a, b, c, d;
+    if (sscanf(e, "%f,%f,%f,%f,%f", &m, &a, &b, &c, &d) != 5) return 0;
+    int mode = (int)(m + 0.5f);
+    if (mode < 1 || mode > 7) return 0;
+    p[0] = (float)mode; p[1] = a; p[2] = b; p[3] = c; p[4] = d;
+    return 1;
+}
+static int filters_ready(VkFormat fmt) {
+    if (g_filters.state > 0 && g_filters.fmt == fmt) return 1;
+    if (g_filters.state < 0) return 0;
+    if (!g_filters.state) {
+        if (!rk_load()) { g_filters.state = -1; return 0; }
+        VkDescriptorSetLayoutBinding b = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+        VkDescriptorSetLayoutCreateInfo dl = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &b};
+        VkPushConstantRange pc = {VK_SHADER_STAGE_FRAGMENT_BIT, 0, 48};   // filters.frag's P: p, q and dest
+        VkDescriptorPoolSize ps = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, NFRAME};
+        VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = NFRAME, .poolSizeCount = 1, .pPoolSizes = &ps};
+        VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                                  .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .maxLod = 0.25f};
+        VkResult r = vk.vkCreateDescriptorSetLayout(V.dev, &dl, NULL, &g_filters.dsl);
+        VkPipelineLayoutCreateInfo li = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &g_filters.dsl, .pushConstantRangeCount = 1, .pPushConstantRanges = &pc};
+        if (!r) r = rk.vkCreatePipelineLayout(V.dev, &li, NULL, &g_filters.lay);
+        if (!r) r = vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &g_filters.pool);
+        VkDescriptorSetLayout dsls[NFRAME]; for (int i = 0; i < NFRAME; i++) dsls[i] = g_filters.dsl;
+        VkDescriptorSetAllocateInfo ai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = g_filters.pool, .descriptorSetCount = NFRAME, .pSetLayouts = dsls};
+        if (!r) r = vk.vkAllocateDescriptorSets(V.dev, &ai, &g_filters.set[0]);
+        if (!r) r = vk.vkCreateSampler(V.dev, &si, NULL, &g_filters.samp);
+        if (r) { VRED("filters: descriptor set, layout or sampler: %d; the picture is left as it is", r); g_filters.state = -1; return 0; }
+    }
+    if (g_filters.pipe) { vka_queue_idle(); rk.vkDestroyPipeline(V.dev, g_filters.pipe, NULL); g_filters.pipe = VK_NULL_HANDLE; }
+    g_filters.pipe = fsr_pipe_lay(vka_present_filters, sizeof vka_present_filters, fmt, g_filters.lay, "filters");
+    if (!g_filters.pipe) { g_filters.state = -1; return 0; }
+    g_filters.state = 1; g_filters.fmt = fmt;
+    VLOG("filters on (DM_VK_FILTERS)");
+    return 1;
+}
+static void filters_free(unsigned k) {
+    if (g_filters.view[k]) vk.vkDestroyImageView(V.dev, g_filters.view[k], NULL);
+    if (g_filters.img[k]) vk.vkDestroyImage(V.dev, g_filters.img[k], NULL);
+    if (g_filters.mem[k]) vk.vkFreeMemory(V.dev, g_filters.mem[k], NULL);
+    g_filters.view[k] = VK_NULL_HANDLE; g_filters.img[k] = VK_NULL_HANDLE; g_filters.mem[k] = VK_NULL_HANDLE; g_filters.ifmt[k] = VK_FORMAT_UNDEFINED; g_filters.w[k] = g_filters.h[k] = 0;
+}
+static int filters_mid(unsigned k, uint32_t w, uint32_t h) {
+    if (g_filters.img[k] && g_filters.w[k] == w && g_filters.h[k] == h && g_filters.ifmt[k] == g_swap_fmt) return 1;
+    filters_free(k);
+    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = g_swap_fmt, .extent = {w, h, 1}, .mipLevels = 1, .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+    VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &g_filters.img[k]);
+    VkMemoryRequirements mr = {0}; if (!r) vk.vkGetImageMemoryRequirements(V.dev, g_filters.img[k], &mr);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
+    if (!r && ai.memoryTypeIndex == UINT32_MAX) r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &g_filters.mem[k]);
+    if (!r) r = vk.vkBindImageMemory(V.dev, g_filters.img[k], g_filters.mem[k], 0);
+    VkImageViewCreateInfo vi = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = g_filters.img[k], .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = g_swap_fmt, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    if (!r) r = vk.vkCreateImageView(V.dev, &vi, NULL, &g_filters.view[k]);
+    if (r) { VRED_ONCE("filters: image %ux%u: %d; the picture is left as it is", w, h, r); return 0; }
+    g_filters.w[k] = w; g_filters.h[k] = h; g_filters.ifmt[k] = g_swap_fmt;
+    return 1;
+}
+// The presented image copied into frame k's filters image, then the pass over the picture's rectangle only (the letterbox bars keep their black): the fill is a copy of
+// the swapchain pixel, so the pass may filter in place. 0 = nothing recorded
+static int filters_apply(VkCommandBuffer cb, unsigned k, uint32_t idx, const float p[5], int dx, int dy, int dw, int dh) {
+    if (!g_swap_copy || !g_sview[idx] || !filters_mid(k, g_ext.width, g_ext.height)) return 0;
+    VkImageCopy rg = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {g_ext.width, g_ext.height, 1}};
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    vka_img_barrier(cb, g_filters.img[k], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    vk.vkCmdCopyImage(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_filters.img[k], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rg);
+    vka_img_barrier(cb, g_filters.img[k], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    VkDescriptorImageInfo ii = {g_filters.samp, g_filters.view[k], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet wr = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = g_filters.set[k], .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
+    vk.vkUpdateDescriptorSets(V.dev, 1, &wr, 0, NULL);
+    // The picture's rectangle as the swapchain shows it (fsr_copy's RCAS pass has the same turns)
+    VkViewport v = {0, 0, 0, 0, 0, 1};
+    int W = (int)g_ext.width, H = (int)g_ext.height;
+    switch (g_pre) {
+    case VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR:  v = (VkViewport){(float)(W - dy - dh), (float)dx, (float)dh, (float)dw, 0, 1}; break;
+    case VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR: v = (VkViewport){(float)dy, (float)(H - dx - dw), (float)dh, (float)dw, 0, 1}; break;
+    case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: v = (VkViewport){(float)(W - dx - dw), (float)(H - dy - dh), (float)dw, (float)dh, 0, 1}; break;
+    default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; break;
+    }
+    float pc[12] = {p[0], p[1], p[2], p[3], p[4], (float)(g_fi & 255), 0, 0, v.x, v.y, v.width, v.height};   // p, q (d, frame), dest in the swapchain's own space
+    VkRect2D sc = {{(int32_t)v.x, (int32_t)v.y}, {(uint32_t)v.width, (uint32_t)v.height}};
+    VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};   // the bars keep their black
+    VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = sc, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
+    vk.vkCmdBeginRendering(cb, &ri);
+    rk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_filters.pipe);
+    rk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g_filters.lay, 0, 1, &g_filters.set[k], 0, NULL);
+    rk.vkCmdPushConstants(cb, g_filters.lay, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof pc, pc);
+    rk.vkCmdSetViewport(cb, 0, 1, &v);
+    rk.vkCmdSetScissor(cb, 0, 1, &sc);
+    rk.vkCmdDraw(cb, 3, 1, 0, 0);
+    vk.vkCmdEndRendering(cb);
+    vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    return 1;
+}
+
 // ---------- The launcher's overlay, drawn into the swapchain image ----------
 // The launcher draws the overlay's text blocks (build tag, frame rate and the other items: Overlay.java) into bitmaps and hands them over (nxhost_overlay_set); each present
 // draws them over the picture, in their corners, with the rotated copy's shaders and a premultiplied blend (ovl_draw). As Android views over the SurfaceView they made the
@@ -776,6 +885,8 @@ static int swap_create(void) {
     if (ext.width == UINT32_MAX) ext = (VkExtent2D){(uint32_t)ANativeWindow_getWidth(g_win), (uint32_t)ANativeWindow_getHeight(g_win)};
     VkSurfaceTransformFlagBitsKHR pre = caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
     VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    g_swap_copy = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;   // PEANUTS: the filters copy the presented image (DM_VK_FILTERS)
+    if (g_swap_copy) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     // Pre-rotation: the surface's own rotation, when the swapchain can take it and the rotated copy is ready
     if (rot_rotates(caps.currentTransform) && (caps.supportedTransforms & caps.currentTransform) && (caps.supportedUsageFlags & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
         && rot_wanted() && rot_ready(pick.format)) pre = caps.currentTransform;
@@ -1031,6 +1142,13 @@ static int present_one(const pq_item *it) {
                           (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) && !VKA_ENV("DM_VK_PRESENT_NEAREST", 0) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     } else if (im && !blit) VRED_ONCE("window texture serial %llu (format %#x) cannot be blitted to the swapchain: presented black", (unsigned long long)im->serial, im->d.format);
     if (blit >= 0) vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    {   // PEANUTS: the ReShade-style filters (DM_VK_FILTERS), after the present's own scaling and before the overlay
+        float fp[5];
+        if (im && filters_values(fp)) {
+            if (g_swap_copy && filters_ready(g_swap_fmt) && filters_apply(cb, k, idx, fp, dx, dy, dw, dh)) { /* filtered */ }
+            else { static int told; if (!told++) VLOG("filters wanted but not used: TRANSFER_SRC %d, attachment view %d, format %d", g_swap_copy, g_sview[idx] != VK_NULL_HANDLE, g_swap_fmt); }
+        }
+    }
     ovl_draw(cb, k, idx);   // the launcher's overlay over the picture (generated frames too)
     if (!it->src) vka_ctl_shot_record(cb, im, g_pfmt, cx, cy, cw, ch);   // the game's own frames only
     if (rb) vka_rb_record(cb);   // PEANUTS: texture readback: a companion's queued copies ride in this command buffer (above)

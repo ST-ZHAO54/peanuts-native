@@ -53,15 +53,13 @@
 "Audio": "声音",
 "Graphics": "图形",
 "Input": "输入",
-"Memory": "存储",
-"Performance": "性能"
+"Memory": "存储"
 },
 "<clinit>()V": {
 "Audio": "声音",
 "Graphics": "图形",
 "Input": "输入",
-"Memory": "存储",
-"Performance": "性能"
+"Memory": "存储"
 }
 },
 "dev/nxnative/android/BuildCheck": {
@@ -239,6 +237,7 @@
 "dev/nxnative/android/ExitWatch": {
 "*": {
 "More details": "更多详情",
+"Share log": "分享日志",
 "What it means": "含义说明"
 },
 "lambda$show$4(Ldev/nxnative/android/LogDigest$Verdict;Ldev/nxnative/android/MainActivity;Ldev/nxnative/android/FixFinder$Fix;Ljava/util/Map;Ljava/lang/String;Landroid/content/DialogInterface;I)V": {
@@ -771,6 +770,7 @@
 "Home or Back opens the game menu at the left, held the quick menu at the right.": "Home 或 Back 在左侧打开游戏菜单，长按则在右侧打开快捷菜单。",
 "Menu sounds": "菜单音效",
 "One menu at the right": "右侧单个菜单",
+"Share log": "分享日志",
 "Two menus": "双菜单",
 "Vibrate on each step": "每步振动",
 "[RED] [peanuts] the bottom screen's menu could not open: ": "[RED] [peanuts] 下方屏幕的菜单无法打开： "
@@ -943,6 +943,7 @@
 "A folder (with base/, and updates/ if any)": "一个文件夹（含 base/，有的话还有 updates/）",
 "A game's own settings (tap its tile) override these.": "游戏自己的设置（点它的卡片）会覆盖这些。",
 "A shortcut that starts this game": "启动这个游戏的快捷方式",
+"ADB control (debug)": "ADB 控制（调试）",
 "Add game": "添加游戏",
 "Add game: your dump is…": "添加游戏：你的转储是…",
 "Add your game": "添加你的游戏",
@@ -1011,7 +1012,9 @@
 "Shaders missing": "缺少着色器",
 "Shaders needed": "需要着色器",
 "Shaders up to date: nothing to translate.": "着色器已是最新：无需翻译。",
+"Share log": "分享日志",
 "Start anyway": "仍然启动",
+"Tester settings": "测试者设置",
 "That folder is not on this phone's storage (": "那个文件夹不在本手机存储上（",
 "The app needs All files access to read your game dump. Allow it, then come back.": "应用需要「所有文件访问」权限才能读取你的游戏转储。请授权后回来。",
 "The build with mods is not ready": "带 mod 的构建尚未就绪",
@@ -1029,6 +1032,7 @@
 "This game's shaders were made before versioned shader updates, so this app version cannot update them in part. You can keep playing on them, but updating the shaders once more with Prepare shaders is suggested: after that, shader fixes arrive as small incremental updates.": "这个游戏的着色器是在分版本更新之前生成的，所以本版本无法对它们做增量更新。你仍可继续使用，但建议用「准备着色器」再完整更新一次：此后着色器修复会以小体积增量更新下发。",
 "Title ID: ": "Title ID： ",
 "Untested: it may not start or may crash. Play asks first.": "未测试：可能无法启动或崩溃。点「开始」时会先询问。",
+"Users": "用户",
 "While Home shows a game being prepared": "主页显示正在准备的游戏期间",
 "Why?": "为什么？",
 "Without them the game draws nothing.": "没有它们游戏什么都画不出来。",
@@ -1315,7 +1319,9 @@
 },
 "dev/nxnative/android/Ondevice": {
 "*": {
+"Check for updates": "检查更新",
 "Making the game's shaders for this phone, ": "正在为这台手机生成游戏的着色器， ",
+"Share log": "分享日志",
 "That folder is not on this phone's storage (": "那个文件夹不在本手机存储上（",
 "The shaders are up to date: nothing to make.": "着色器已是最新：无需生成。",
 "about 20 to 35 minutes": "约 20 到 35 分钟"
@@ -1361,6 +1367,7 @@
 "Make the shaders?": "生成着色器？",
 "Not deleted: ": "未删除： ",
 "Pause first to forget or delete.": "请先暂停，才能忘记或删除。",
+"Share log": "分享日志",
 "The app could not save this build's progress: ": "应用无法保存这次构建的进度： ",
 "This build was made by the simulated engine, so it is only a placeholder and the game does not start. Play is on because the build and its shaders are complete.": "这次构建由模拟引擎生成，只是一个占位，游戏不会启动。「开始游戏」是可用的，因为构建及其着色器都已完整。",
 "This goes on without the check that stopped it. The game may not start, may crash, or may draw parts wrongly or not at all. It has not been tested this way. Your game files and saves are not changed.": "跳过那项中止了它的检查继续执行。游戏可能无法启动、崩溃，或部分画面错误乃至完全画不出来。这种方式没有测试过。你的游戏文件与存档不会被改动。",
@@ -1693,6 +1700,7 @@
 "Dynamic rendering: every render pass is recorded with it": "动态渲染：每个渲染通道都用它记录",
 "Memory map 2: placed memory maps need it": "内存映射 2：放置式内存映射需要它",
 "Placed memory maps: the game's GPU memory is mapped at the game's own addresses; without them nothing is drawn": "放置式内存映射：游戏的 GPU 内存映射在游戏自己的地址上；没有它什么都画不出来",
+"Readiness check": "就绪检查",
 "Status on Android": "Android 上的状态",
 "Swapchain: without it no picture reaches the screen": "交换链：没有它，画面无法送到屏幕",
 "Texture tables (partially bound): the game's texture pools live in them": "纹理表（部分绑定）：游戏的纹理池存放在其中",
@@ -2693,6 +2701,7 @@
 "Games no longer offer this user. Its saves stay on the phone (each game's save folder with _user_": "游戏不再向该用户提供。其存档仍留在手机上（各游戏存档文件夹中以 _user_",
 "Games start with this user": "游戏以该用户启动",
 "Remove": "移除",
+"Users": "用户",
 "… at the end), and come back if the user is added again with the same ID, which a new user never has.": "… 在末尾），如果再次添加相同 ID 的用户它就会回来，而新用户永远不会有该 ID。"
 },
 "dialog(Landroid/app/Activity;Ljava/lang/Runnable;)V": {
@@ -2920,6 +2929,11 @@
 "this package's module does not list your game's build; it may fail to load (dualscreen/manifest.json's module.build_ids)": "这个包的模块未列出你游戏的构建，可能加载失败（dualscreen/manifest.json 的 module.build_ids）"
 }
 },
+"dev/peanuts/PeanutsPrefs": {
+"*": {
+"Games without a companion": "没有伴侣的游戏"
+}
+},
 "dev/peanuts/ScreenRole": {
 "*": {
 "TV or monitor": "电视或显示器",
@@ -2950,6 +2964,11 @@
 ", maker ": "，厂商 ",
 ", no maker": "，无厂商",
 ", private": "，私有"
+}
+},
+"dev/peanuts/build/BuildListener": {
+"*": {
+"Free up space": "释放空间"
 }
 },
 "dev/peanuts/build/BuildLogBundle$Zip": {
@@ -3642,6 +3661,11 @@
 "library not read: ": "库未能读取： "
 }
 },
+"dev/peanuts/folders/FolderKind": {
+"*": {
+"Game folder": "游戏文件夹"
+}
+},
 "dev/peanuts/folders/FolderKind$Hooks": {
 "*": {
 "Remove": "移除",
@@ -4260,7 +4284,6 @@
 "Cancel": "取消",
 "Catalog not loaded. Check the connection.": "目录未加载。请检查网络连接。",
 "Checking the catalog…": "正在检查目录…",
-"Dual-screen companion": "双屏伴侣",
 "Install from file": "从文件安装",
 "Installed version ": "已安装版本 ",
 "Installed: version ": "已安装：版本 ",
@@ -4290,7 +4313,6 @@
 "A .dsmod.zip on this device. No internet needed.": "本设备上的 .dsmod.zip。无需联网。",
 "Catalog not loaded. Check the connection.": "目录未加载。请检查网络连接。",
 "Checking the catalog…": "正在检查目录…",
-"Dual-screen companion": "双屏伴侣",
 "Install from file": "从文件安装",
 "Installed: version ": "已安装：版本 ",
 "No dual-screen companion for this game yet": "这个游戏还没有双屏伴侣",
@@ -4375,6 +4397,11 @@
 "Build with mods failed: ": "带 mod 构建失败： "
 }
 },
+"dev/peanuts/smooth/DevView": {
+"*": {
+"Developer view": "开发者视图"
+}
+},
 "dev/peanuts/smooth/SmoothItems": {
 "*": {
 " parts below picked.": " 下面选中的部分。",
@@ -4385,6 +4412,7 @@
 "On, but nothing below is picked.": "已开启，但下面一项都没选。",
 "On. A calm start and no notices over the game. Pick each part below.": "开启。启动更安静，游戏画面上也没有提示。下面逐项选择。",
 "Preparing graphics notice": "准备图形提示",
+"Smooth Experience": "流畅体验",
 "Start screen": "启动画面",
 "The game's cover and a peanut instead of log lines, until the game shows.": "在游戏画面出现前，用游戏封面和花生图标代替日志行。"
 },
@@ -4521,6 +4549,7 @@
 "No build log of ": "没有构建日志： ",
 "Peanuts Native build log: ": "Peanuts Native 构建日志： ",
 "Save to a folder": "保存到文件夹",
+"Share log": "分享日志",
 "Share the build log": "分享构建日志",
 "The build log could not be made: ": "无法生成构建日志： ",
 "The build log is no longer there. A build log is kept for a day. Open Share log again.": "构建日志已不在了。构建日志只保留一天。请重新打开「分享日志」。",
@@ -4593,6 +4622,11 @@
 },
 "build(Landroid/content/Context;Ldev/peanuts/ui/GameSheet$State;Ldev/peanuts/ui/BuildPort$Listener;)V": {
 "The build could not start. Tap Build again.": "构建无法开始。请再点「构建」。"
+}
+},
+"dev/peanuts/ui/BuildsPage": {
+"*": {
+"Free up space": "释放空间"
 }
 },
 "dev/peanuts/ui/CompanionVersions": {
@@ -4785,6 +4819,7 @@
 "Graphics": "图形",
 "How the game is drawn and how fast it runs. What is not set here follows Settings.": "游戏的绘制方式与运行速度。此处未设置的项跟随「设置」。",
 "Rumble, buttons and motion for this game. What is not set here follows Settings.": "本游戏的振动、按键与体感。此处未设置的项跟随「设置」。",
+"Share log": "分享日志",
 "The game's files, its build, its pack, its folders and its shortcut.": "游戏的文件、构建、包、文件夹以及快捷方式。",
 "The game's own switches and its language. Most apply from the next start.": "游戏自身的开关与语言。大多在下次启动时生效。",
 "The game's saves: back one up, bring one back, or give it to another user.": "游戏的存档：备份、恢复，或交给其他用户。",
@@ -4802,6 +4837,11 @@
 "The game's saves: back one up, bring one back, or give it to another user.": "游戏的存档：备份、恢复，或交给其他用户。",
 "The second screen's page made for this game, and what that screen shows while it runs.": "为这个游戏制作的第二块屏幕页面，以及它运行时那块屏幕显示什么。",
 "Your play time, the newest log for a bug report, and the game's details.": "你的游玩时长、用于问题反馈的最新日志，以及游戏的详细信息。"
+}
+},
+"dev/peanuts/ui/GameHelp": {
+"*": {
+"Share log": "分享日志"
 }
 },
 "dev/peanuts/ui/GamePage": {
@@ -4848,9 +4888,6 @@
 ": it builds when the games before it are done. Add to queue keeps its place with the choices made here.": "：等它前面的游戏完成后就会构建。「加入队列」会按这里做出的选择保留其位置。",
 "Add folder…": "添加文件夹…",
 "Add keys…": "添加密钥…",
-"Add to queue": "加入队列",
-"Build": "构建",
-"Build anyway": "仍然构建",
 "Build anyway?": "仍然构建？",
 "Build destination": "构建目标位置",
 "Building now: the progress is on the game's card.": "正在构建：进度显示在游戏卡片上。",
@@ -4861,7 +4898,6 @@
 "Delete and import": "删除并导入",
 "Delete the old file first…": "请先删除旧文件…",
 "Delete the old game file first?": "要先删除旧的游戏文件吗？",
-"Dual-screen companion": "双屏伴侣",
 "Firmware is needed before building.": "构建前需要固件。",
 "Forget the DLC you added": "忘记你添加的 DLC",
 "Import again": "再次导入",
@@ -4942,15 +4978,11 @@
 ", import needed": "，需要导入",
 ": it builds when the games before it are done. Add to queue keeps its place with the choices made here.": "：等它前面的游戏完成后就会构建。「加入队列」会按这里做出的选择保留其位置。",
 "Add keys…": "添加密钥…",
-"Add to queue": "加入队列",
-"Build": "构建",
-"Build anyway": "仍然构建",
 "Build destination": "构建目标位置",
 "Building now: the progress is on the game's card.": "正在构建：进度显示在游戏卡片上。",
 "Choose another…": "另选一个…",
 "Choose firmware…": "选择固件…",
 "Default location. Tap to choose a folder.": "默认位置。轻点可选择文件夹。",
-"Dual-screen companion": "双屏伴侣",
 "Firmware is needed before building.": "构建前需要固件。",
 "Forget the DLC you added": "忘记你添加的 DLC",
 "Import again…": "再次导入…",
@@ -4966,7 +4998,6 @@
 "startBuild()V": {
 " is untested. This app version supports ": " 未经测试。本应用版本支持 ",
 ". The build goes on without that check, so the game may not start, may crash or may draw parts wrongly, and its first build is slower because it looks at every shader. Your game files and saves do not change.": "。构建会在跳过该检查的情况下继续，因此游戏可能无法启动、崩溃或部分画面错误，且首次构建会因逐一看过每个着色器而更慢。你的游戏文件与存档不会改变。",
-"Build anyway": "仍然构建",
 "Build anyway?": "仍然构建？"
 },
 "startImport(Landroid/app/Activity;Ldev/peanuts/ui/Library;Ldev/peanuts/ui/LibraryScanner$Title;Ldev/peanuts/ui/CompanionPort$Item;Ldev/peanuts/build/Reimport$Plan;ZLjava/lang/Runnable;)V": {
@@ -4974,6 +5005,19 @@
 },
 "supportedShortText()Ljava/lang/String;": {
 "nothing known": "未知原因"
+}
+},
+"dev/peanuts/ui/HomeViews": {
+"*": {
+"Carousel": "轮播",
+"Compact": "紧凑",
+"Covers": "纯封面",
+"Grid": "网格",
+"Not played": "未玩过",
+"Played ": "已玩 ",
+"Played on ": "上次玩于 ",
+"Played today": "今天玩过",
+"Played yesterday": "昨天玩过"
 }
 },
 "dev/peanuts/ui/LayoutChoice": {
@@ -5030,26 +5074,49 @@
 ". Put NSP, NSZ, XCI, XCZ, .nup files or dump folders there": "。请把 NSP、NSZ、XCI、XCZ、.nup 文件或转储文件夹放进去",
 ". Wait for it to finish, then build.": "。请等它完成，然后构建。",
 "1  Keys": "1  密钥",
+"1 DLC": "1 个 DLC",
 "1 game is in the build queue.": "1 个游戏在构建队列中。",
 "2  Game folder": "2  游戏文件夹",
 "3  Updates & DLC": "3  更新与 DLC",
 "4  Firmware": "4  固件",
+"A fix for ": "修复：",
+"A fix is ready": "有可用的修复",
 "A game's name": "游戏名称",
+"Add a DLC folder": "添加 DLC 文件夹",
 "Add your firmware first in Settings › Console, then build.": "请先在 设置 › 主机 中添加固件，然后构建。",
 "Add your keys first in Settings › Console, then build.": "请先在 设置 › 主机 中添加密钥，然后构建。",
 "Added: prod.keys is in the app.": "已添加：prod.keys 已在应用中。",
+"Allow downloads": "允许下载",
 "Another game is building now, so ": "另一个游戏正在构建，因此 ",
 "Build 1 game?": "构建 1 个游戏？",
 "Build all": "全部构建",
 "Build all…": "全部构建…",
-"Build anyway": "仍然构建",
 "Build needed ": "需要构建 ",
+"Build stopped": "编译已停止",
+"Building": "正在编译",
+"Builds shows how far it is.": "“编译”页会显示进度。",
+"Cancel": "取消",
+"Clear": "清除",
+"Continue": "继续",
+"Dismiss": "忽略",
+"Done": "完成",
+"Each step, the queue and what stopped.": "每一步、队列和停止的原因。",
 "Every game is built and up to date with this app version.": "所有游戏都已构建，并与本应用版本保持同步。",
+"File gone": "文件已丢失",
+"Find": "搜索",
 "Firmware and keys should be the same version.": "固件与密钥应为同一版本。",
+"Free up space": "释放空间",
 "Game folder": "游戏文件夹",
+"Game page": "游戏页面",
 "Go on anyway": "仍然继续",
 "Go on anyway: build ": "仍然继续：构建 ",
+"Hide": "隐藏",
+"Home view": "主页视图",
+"Import again with DLC": "带 DLC 重新导入",
 "Import pack is working on ": "「导入包」正在处理 ",
+"It builds when the games before it are done.": "排在前面的游戏完成后才会编译。",
+"Its file is no longer where it was found.": "它的文件已不在原来的位置。",
+"Keep Ready, Build needed and Not supported yet apart": "“可玩”“需要编译”“暂不支持”分开显示",
 "Keys, firmware and folders stay on this device. Nothing is uploaded.": "密钥、固件和文件夹都留在这台设备上。不会上传任何内容。",
 "Looking in ": "正在查看 ",
 "Needed before building. A missing font can crash some games at boot.": "构建前需要它。缺少字体可能让部分游戏在启动时崩溃。",
@@ -5057,24 +5124,58 @@
 "No games found in ": "在存储中没有找到游戏 ",
 "No games found in your ": "在你的存储中没有找到游戏 ",
 "Not now": "暂不",
+"Open": "打开",
+"Open Builds": "打开编译页",
+"Open Settings › Library › Storage to free some space.": "打开 设置 › 游戏库 › 存储 释放一些空间。",
+"Open that page": "打开该页面",
 "Open the game from Home to resume it.": "请从主页打开游戏以继续。",
 "Open the game from Home to try it anyway.": "请从主页打开游戏以便继续尝试。",
+"Open the game page": "打开游戏页面",
+"Pick the file": "选择文件",
+"Play now": "立即开始",
+"Queued": "排队中",
+"Ready": "可玩",
+"Rebuild now": "立即重新编译",
 "Remove": "移除",
+"Remove from queue": "从队列中移除",
 "Remove from the queue?": "从队列中移除？",
 "Required. Every NSP, NSZ, XCI, XCZ, .nup and dump folder inside is shown on this screen.": "必需。其中的每个 NSP、NSZ、XCI、XCZ、.nup 和转储文件夹都会显示在此界面。",
 "Resume goes on with ": "「继续」将接着处理 ",
+"Retry": "重试",
 "Screens off": "关闭屏幕",
+"Screens off while a build runs": "编译时关闭屏幕",
 "Set up your games": "设置你的游戏",
+"Share log": "分享日志",
+"Show": "显示",
 "Show my games": "显示我的游戏",
+"Sort": "排序",
+"Stop": "停止",
 "Stop all": "全部停止",
 "Stop the build queue?": "停止构建队列？",
+"Stop the build?": "停止编译？",
 "The build of ": "以下项目的构建： ",
+"The build stopped.": "编译已停止。",
+"The build stopped. Builds says why and what helps.": "编译已停止。“编译”页会说明原因和解决办法。",
+"The build stopped. Resume in Builds goes on from there.": "编译已停止。在“编译”页点继续可接着做。",
 "They build one after the other. Before each one the queue waits while the phone is hot, the battery is low or a game runs.": "它们会依次构建。每次开始前，若手机过热、电量过低或有游戏在运行，队列会等待。",
+"This device has no browser.": "这台设备没有浏览器。",
+"Try again": "再试一次",
+"Try anyway": "仍然尝试",
+"Try anyway?": "仍然尝试？",
 "Up next": "接下来",
 "Update later": "稍后更新",
 "Updates & DLC": "更新与 DLC",
+"Use a kit file": "使用套件文件",
+"Use a kit file…": "使用套件文件…",
 "Waits in the queue": "在队列中等待",
-"When a build finishes, its game moves to Ready and this filter goes away.": "构建完成后，该游戏会移到「就绪」，这个筛选就消失。"
+"What's new": "更新内容",
+"When a build finishes, its game moves to Ready and this filter goes away.": "构建完成后，该游戏会移到「就绪」，这个筛选就消失。",
+"Working": "处理中",
+"Wrong version": "版本不对",
+"importing the game": "正在导入游戏",
+"in progress": "进行中",
+"installing the dual-screen companion": "正在安装双屏伴侣",
+"making the game": "正在制作游戏"
 },
 "askFound(Ldev/peanuts/ui/Library$Row;Ldev/peanuts/build/UpdateFound$Found;)V": {
 "Not now": "暂不"
@@ -5185,8 +5286,7 @@
 "Open the game from Home to try it anyway.": "请从主页打开游戏以便继续尝试。"
 },
 "updateBuildCard(Ldev/peanuts/ui/Library$Build;Z)V": {
-" Open the game's sheet and tap Import again.": " 打开游戏信息页并点「再次导入」。",
-"Build anyway": "仍然构建"
+" Open the game's sheet and tap Import again.": " 打开游戏信息页并点「再次导入」。"
 }
 },
 "dev/peanuts/ui/LibraryFolders": {
@@ -5263,6 +5363,7 @@
 "Free up space": "释放空间",
 "Games without a companion": "没有伴侣的游戏",
 "Graphics driver notice": "图形驱动提示",
+"Home view": "主页视图",
 "Keys loaded": "密钥已加载",
 "Looking in the folders again": "正在重新查看文件夹",
 "Make your own Miis for games": "为游戏制作你自己的 Mii",
@@ -5634,6 +5735,7 @@
 "Games without a companion": "没有伴侣的游戏",
 "Graphics driver notice": "图形驱动提示",
 "Graphics self-test": "图形自检",
+"Home view": "主页视图",
 "Home, or hold − and +": "Home，或长按 − 和 +",
 "How a controller opens the in-game menus: pressed, the game menu; held, the quick menu. By touch, swipe in from the left edge for the game menu or from the right edge for the quick menu.": "手柄如何打开游戏内菜单：按下打开游戏菜单，长按打开快捷菜单。触屏时，从左边缘滑入为游戏菜单，从右边缘滑入为快捷菜单。",
 "How the game's picture is scaled up to the screen. FSR and SGSR also sharpen it, the plain filters only scale.": "游戏画面放大到屏幕的方式。FSR 与 SGSR 还会锐化，普通滤镜只做缩放。",
@@ -5660,6 +5762,7 @@
 "Reads the folders again, for games you added or removed while the app was open.": "重新读取文件夹，用于应用打开期间你添加或移除的游戏。",
 "Screen rotation": "屏幕旋转",
 "Sends the newest log of a game run or of a build, for a bug report.": "发送游戏运行或构建的最新日志，用于问题反馈。",
+"Share log": "分享日志",
 "Shows the frame rate and other values over the game. Tap the row to pick what it shows.": "在游戏画面上显示帧率和其他数值。轻点该行可选择显示内容。",
 "Shows the messages only testers need, such as an unknown switch or an ignored adb command, and the in-game menu's tool words. Off, those messages go to the log only and the in-game menu says it in plain words. On for an app installed before this version, off for a new one.": "显示只有测试者需要的消息，例如未知开关或被忽略的 adb 命令，以及游戏内菜单的工具用词。关闭时这些消息只写入日志，游戏内菜单改用平实说法。本版本之前安装的应用默认开启，新安装的默认关闭。",
 "Shows the rows made for testing in a game's settings: advanced resolution, Upscaler and Dynamic resolution.": "在游戏设置中显示供测试用的行：高级分辨率、超分和动态分辨率。",
@@ -5679,6 +5782,7 @@
 "The small button at the top centre of the game that hides the on-screen controls.": "游戏顶部中间的小按钮，用于隐藏屏幕控件。",
 "The time you played every game in this app, counted only while a game runs. Each game's own time is on its page and on the second screen's card.": "你在本应用中玩每个游戏的时间，只在游戏运行时计时。各游戏自己的时间显示在其页面和第二块屏幕的卡片上。",
 "Update and DLC folder": "更新与 DLC 文件夹",
+"Users": "用户",
 "What a connected TV or monitor shows. System leaves it to Android and the device, as for any app. Play on the TV starts a game full screen there, and the screen it left goes black.": "已连接的电视或显示器上显示什么。「系统」交给 Android 与设备决定，和其他应用一样。「在电视上玩」会在那块屏幕上全屏启动游戏，它离开的那块屏幕则变黑。",
 "What the second screen shows while you play a game that has no companion: Android's own screen, the game's live stats, or its cover. The stats page's gear picks what it shows and its OLED guards.": "游玩没有伴侣的游戏时第二块屏幕显示什么：Android 自带的屏幕、游戏的实时数据，或它的封面。数据页的齿轮决定显示内容及其 OLED 防烧屏设置。",
 "When the touch controls show over the game.": "触摸控件在游戏画面上的显示时机。",
@@ -5781,7 +5885,8 @@
 "Questions and answers": "问题与解答",
 "Search every setting": "搜索所有设置",
 "Search settings": "搜索设置",
-"Settings": "设置"
+"Settings": "设置",
+"Users": "用户"
 },
 "explainSection(Ljava/lang/String;)V": {
 "Settings": "设置"
@@ -5827,7 +5932,6 @@
 "Console": "主机",
 "Controller": "控制",
 "Controller: in-game panel": "手柄：游戏内面板",
-"Controls": "控制",
 "Developer": "开发者选项",
 "Developer view": "开发者视图",
 "Dual-screen companions": "双屏伴侣",
@@ -5840,6 +5944,7 @@
 "Graphics driver notice": "图形驱动提示",
 "Graphics self-test": "图形自检",
 "Help": "帮助",
+"Home view": "主页视图",
 "How the app feels, its in-game panel, and its updates.": "应用的手感、它的游戏内面板，以及它的更新。",
 "In-game panel": "游戏内面板",
 "Keep the screen on while preparing": "准备期间保持屏幕常亮",
@@ -5856,6 +5961,7 @@
 "Rotation, a TV, keeping the screen on, and a second screen": "旋转、电视、保持屏幕常亮，以及第二块屏幕",
 "Screen rotation": "屏幕旋转",
 "Screens": "屏幕",
+"Share log": "分享日志",
 "Smooth Experience": "流畅体验",
 "Start screen": "启动画面",
 "TV and monitors": "电视与显示器",
@@ -5879,7 +5985,6 @@
 "Console": "主机",
 "Controller": "控制",
 "Controller: in-game panel": "手柄：游戏内面板",
-"Controls": "控制",
 "Developer": "开发者选项",
 "Developer view": "开发者视图",
 "Dual-screen companions": "双屏伴侣",
@@ -5925,6 +6030,7 @@
 },
 "dev/peanuts/ui/StartCover": {
 "*": {
+"Share log": "分享日志",
 "Share log sends what happened, so it can be looked into.": "「分享日志」会发送发生的情况，便于排查。",
 "The game stopped": "游戏已停止",
 "The game stopped while starting": "游戏在启动过程中停止"

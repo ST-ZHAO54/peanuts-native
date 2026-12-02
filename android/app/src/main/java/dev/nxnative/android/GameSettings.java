@@ -182,6 +182,12 @@ final class GameSettings {
                 picture.add(prepared(new Ui.Setting(a, "🎬", "3D scene", v -> scene(a, g, again)), sceneValue(a, g, SceneRes.presets(prof))).chevron(a));
         }
         { Ui.Setting cm = ScreenMode.row(a, g, again); if (cm != null) picture.add(cm); }   // PEANUTS: Console mode (Docked / Handheld)
+        {   // PEANUTS: Picture preset (Resolution scale and Upscaler together; PicturePresets)
+            if (!simple && !Prefs.dlssGame(id) && !ResScale.hidden(id)) {
+                int pp = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
+                picture.add(new Ui.Setting(a, "🎚️", "Picture preset", v -> picturePreset(a, g, again)).value(PicturePresets.shortName(pp)).note(PicturePresets.NOTE).chevron(a));
+            }
+        }
         { Ui.Setting rs = ResScale.row(a, g, again); if (rs != null) picture.add(rs); }   // PEANUTS: Resolution scale (the host's DM_RES_SCALE)
         if (prof != null && prof.renderCfg()) renderRows(a, g, prof, picture, again);   // Resolution, Upscaling quality, Graphics quality instead of Resolution (a render_cfg row)
         if (simple) {   // the Upscaler stays as stored (GameActivity reads the preference); only testers change it for a game with Resolution presets
@@ -197,6 +203,8 @@ final class GameSettings {
             if (GameUpscaler.mode(a, id) == GameUpscaler.MODE_FSR)   // only with FSR 1 chosen
                 picture.add(new Ui.Setting(a, "✨", "FSR sharpness", v -> sharpness(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         }
+        picture.add(new Ui.Setting(a, "📼", "CRT filter", v -> crt(a, g, again)).value(CrtFilter.label(CrtFilter.mode(a, id))).chevron(a));   // PEANUTS: CrtFilter
+        picture.add(new Ui.Setting(a, "🎨", "Filters", v -> Filters.dialog(a, id, again)).value(Filters.summary(a, id)).chevron(a));   // PEANUTS: the ReShade-style filters
         picture.add(new Ui.Setting(a, "📺", "Display", v -> display(a, g, again)).value(displayLabel(a, id)).chevron(a));   // PEANUTS: displayLabel (Fill)
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", "Aspect ratio", v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
@@ -919,6 +927,30 @@ final class GameSettings {
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live
         choose(a, "Upscaler · " + g.name, GameUpscaler.MODES, firstLabel(recLabel(GameUpscaler.MODES, Recommend.UPSCALERS, Prefs.rec(a, g.titleId, Recommend.UPSCALER)), GameUpscaler.MODES[GameUpscaler.mode(a)]), GameUpscaler.ownMode(a, g.titleId), GameUpscaler.mode(a, g.titleId),
                v -> GameUpscaler.mode(a, g.titleId, v), done);
+    }
+
+    private static void crt(MainActivity a, Game g, Runnable done) {   // PEANUTS: the CRT filter (CrtFilter, DM_VK_CRT); the in-game panel changes it live
+        choose(a, "CRT filter · " + g.name, CrtFilter.MODES, firstLabel(null, CrtFilter.label(CrtFilter.mode(a))), CrtFilter.ownMode(a, g.titleId), CrtFilter.mode(a, g.titleId),
+               v -> CrtFilter.mode(a, g.titleId, v), done);
+    }
+
+    // PEANUTS: one choice setting the Resolution scale and the Upscaler together (PicturePresets); Custom leaves the two rows as they are
+    private static void picturePreset(MainActivity a, Game g, Runnable done) {
+        String id = g.titleId;
+        String[] labels = new String[PicturePresets.count() + 1];
+        labels[0] = "Custom (the rows below)";
+        System.arraycopy(PicturePresets.NAMES, 0, labels, 1, PicturePresets.count());
+        int cur = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
+        new PadFocus.Builder(a).setTitle("Picture preset · " + g.name)
+                .setSingleChoiceItems(labels, cur + 1, (d, w) -> {
+                    if (w > 0) {
+                        int i = w - 1;
+                        ResScale.set(a, id, PicturePresets.quarters(i));
+                        GameUpscaler.mode(a, id, PicturePresets.upscaler(i));
+                    }
+                    d.dismiss();
+                    done.run();
+                }).setNegativeButton("Cancel", null).show();
     }
 
     private static void sharpness(MainActivity a, Game g, Runnable done) {   // FSR's RCAS sharpening (GameUpscaler, DM_VK_NDSR_SHARP)

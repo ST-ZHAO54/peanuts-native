@@ -515,7 +515,11 @@ final class SidePanel extends FrameLayout {
 
         picture();
 
+        head("CRT filter");   // PEANUTS: CrtFilter, live
+        CrtFilter.rows(act, box, game());
+
         head("Filters");   // PEANUTS: Bannerlator's screen filters, live: Off or one filter with its controls
+        Filters.rows(act, box, game());
 
         head("Overlay");
         Overlay.rows(act, box, null);
