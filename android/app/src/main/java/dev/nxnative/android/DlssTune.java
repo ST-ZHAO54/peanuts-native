@@ -19,15 +19,14 @@ import java.util.List;
  *   3 FSR 3.1 (sharp, steady)                     4      (vka_fsr3.c; its RCAS, DM_VK_FSR3_SHARP, from the sharpness slider)
  *
  *   stored ndsr_choice2 (GameUpscaler.MODES,      the present's scaling of the window to the screen
- *   the game's own, else the main screen's)       DM_VK_FSR   DM_VK_PRESENT_NEAREST
- *   0 Nearest neighbor                            0           1
- *   1 Bilinear                                    0           0
- *   2 FSR 1                                       1           0
- *   3 Native                                      0           0      (bilinear: the present has no counterpart)
- *   4 SGSR 1, also the unset default              2           0
- *   >= 5 or < 0 (unknown): as the default (4)     2           0
+ *   the game's own, else the main screen's)       DM_VK_FSR   DM_VK_PRESENT_NEAREST   DM_VK_PRESENT_SGSR (PEANUTS)
+ *   0 Nearest neighbor                            0           1                       0
+ *   1 Bilinear                                    0           0                       0
+ *   2 FSR 1                                       1           0                       0
+ *   3 Native                                      0           0                       0      (bilinear: the present has no counterpart)
+ *   4 SGSR 1, also the unset default              0           0                       1      (vka_present.c sgsr_copy)
+ *   >= 5 or < 0 (unknown): as the default (4)     0           0                       1      (PEANUTS: SGSR 1 at the present, was FSR 1)
  * </pre>
- * PEANUTS: SGSR 1 runs at the present (DM_VK_FSR=2), so the stored choice 4 (and an unknown one) no longer falls back to FSR 1 there.
  * The stored choice drives the present alone (with DM_VK_FSR_SHARP from the stored ndsr_sharp, as for any game); no DM_VK_NDSR line is sent for these games
  */
 final class DlssTune {
@@ -54,8 +53,7 @@ final class DlssTune {
     static boolean showsSharp(int mode) { int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT); return m == MODE_GSR2 || m == MODE_FSR1 || m == MODE_FSR3; }
     static String sharpTitle(int mode) { int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT); return m == MODE_FSR1 ? "FSR sharpness" : m == MODE_FSR3 ? "Sharpness" : "Temporal sharpness"; }
 
-    /** The present's scaling for a stored ndsr_choice2 (the table above): FSR 1, SGSR 1, bilinear or nearest */
-    // PEANUTS: PRESENT_SGSR (DM_VK_FSR=2)
+    /** The present's scaling for a stored ndsr_choice2 (the table above): FSR 1, bilinear, nearest or SGSR 1 (PEANUTS) */
     static final int PRESENT_FSR = 0, PRESENT_BILINEAR = 1, PRESENT_NEAREST = 2, PRESENT_SGSR = 3;
     /** GameUpscaler.MODES' indices this rule reads: 0 Nearest neighbor, 1 Bilinear, 2 FSR 1, 3 Native, 4 SGSR 1 (GameUpscaler.MODE_DEFAULT) */
     static final int UPSCALER_COUNT = 5, UPSCALER_DEFAULT = 4;
@@ -64,22 +62,23 @@ final class DlssTune {
             case 0: return PRESENT_NEAREST;
             case 1: case 3: return PRESENT_BILINEAR;
             case 2: return PRESENT_FSR;
-            default: return PRESENT_SGSR;   // 4 SGSR 1, and an unknown choice
+            default: return PRESENT_SGSR;   // 4 SGSR 1 (PEANUTS: sgsr_copy)
         }
     }
 
     /**
      * Every line of such a game: the stand-in's mode and sliders, then the present's scaling from the stored Upscaler choice (FSR 1 with its RCAS at screenSharp stops,
-     * SGSR 1 or the blit, below 0 RCAS at strength 0: GameUpscaler.SHARPS), no DM_VK_NDSR
+     * below 0 RCAS at strength 0: GameUpscaler.SHARPS), no DM_VK_NDSR
      */
     static List<String> lines(int mode, int clarity, int sharpIndex, int ndsrChoice, float screenSharp) {
         int m = clamp(mode, MODE_NAMES.length, MODE_DEFAULT), p = presentOf(ndsrChoice);
         List<String> l = new java.util.ArrayList<>();
         l.add("DM_VK_DLSS=" + MODE_DLSS[m]);
         l.addAll(lines(clarity, sharpIndex));
-        l.add("DM_VK_FSR=" + (p == PRESENT_FSR ? 1 : p == PRESENT_SGSR ? 2 : 0));   // PEANUTS: SGSR 1 at the present
+        l.add("DM_VK_FSR=" + (p == PRESENT_FSR ? 1 : 0));
         l.add("DM_VK_FSR_SHARP=" + screenSharp);
         l.add("DM_VK_PRESENT_NEAREST=" + (p == PRESENT_NEAREST ? 1 : 0));
+        l.add("DM_VK_PRESENT_SGSR=" + (p == PRESENT_SGSR ? 1 : 0));   // PEANUTS
         return l;
     }
     /** The host's lines for a clarity step and a sharpness index (FSR 3.1's RCAS strength is the step / 30: 0, 0.17, 0.33, 0.5, 0.67, 0.83, 1) */

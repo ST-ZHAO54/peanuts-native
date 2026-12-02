@@ -31,7 +31,7 @@ final class ResScale {
     /** The default for every game, in quarters (1x when nothing is chosen) */
     static int global(Context c) { return QUARTERS[index(Prefs.of(c).getInt(KEY, ONE))]; }
 
-    /** The default's name, as the row shows it (PicturePresets sets it too) */
+    /** The default's name, as the row shows it */
     static String label(Context c) { return NAMES[index(global(c))]; }
 
     static void global(Context c, int quarters) {

@@ -11,6 +11,7 @@
 #include "vka_fd_alias.h"
 #include "../../peanuts/peanuts_memory_probe.h"   // PEANUTS: guest-buffer remap probe (#47)
 #include "vka_tlsig.h"
+#include "vk_android.h"   // PEANUTS: vka_guest_enabled
 #include "vka_auto.h"
 _Static_assert(VKA_DRV_QCOM == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && VKA_DRV_TURNIP == VK_DRIVER_ID_MESA_TURNIP, "vka_auto.h driver IDs");
 
@@ -177,7 +178,7 @@ static int init_once(void) {
 
     uint32_t nde = 0; vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, NULL);
     VkExtensionProperties *de = calloc(nde ? nde : 1, sizeof *de); vk.vkEnumerateDeviceExtensionProperties(V.pd, NULL, &nde, de);
-    const char *dext[24]; uint32_t ndext = 0;
+    const char *dext[28]; uint32_t ndext = 0;   // PEANUTS: 28 (the AHardwareBuffer import below)
     { char q[700]; size_t qn = 0; q[0] = 0;   // the vendor's own extensions (tile properties, render pass transforms ...): what a tiler-specific path could use
       for (uint32_t i = 0; i < nde && qn < sizeof q; i++) if (strstr(de[i].extensionName, "_QCOM_")) qn += (size_t)snprintf(q + qn, sizeof q - qn, " %s", de[i].extensionName + 3);
       if (qn) VLOG("device extensions of the vendor:%s", q); }
@@ -189,6 +190,10 @@ static int init_once(void) {
     int x_fd = has_ext(de, nde, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
     if (x_fd) dext[ndext++] = VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME;
     if (V.display_timing) dext[ndext++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
+    // PEANUTS: a game that imports EGL may share GL textures with NVN (hle_nvn.c GL interop, vka_gl.c): their AHardwareBuffers are imported as images. Other games leave it off
+    V.gl_ahb = dm_game_imports("eglGetDisplay") && has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+    if (V.gl_ahb) { dext[ndext++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; dext[ndext++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }
+    if (dm_game_imports("eglGetDisplay")) VLOG("the game imports EGL: GL textures shared with NVN through AHardwareBuffers %s", V.gl_ahb ? "on" : "off (the driver lacks VK_ANDROID_external_memory_android_hardware_buffer or VK_EXT_queue_family_foreign)");
     // The draw path (vka_draw.c): each one optional, with a fallback when absent
     int x_push = has_ext(de, nde, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME), x_vin = has_ext(de, nde, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
     int core_m5 = ai.apiVersion >= VK_API_VERSION_1_4 && V.props.apiVersion >= VK_API_VERSION_1_4;   // PEANUTS: bounded draw ranges
@@ -233,6 +238,12 @@ static int init_once(void) {
     int x_fbl = has_ext(de, nde, VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME) &&
                 !(fbl_env && !strcmp(fbl_env, "0"));
     if (x_fbl) { dext[ndext++] = VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME; dext[ndext++] = VK_EXT_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_EXTENSION_NAME; }
+    // PEANUTS: VK_EXT_image_compression_control: an image read through a view of another texel layout is made without UBWC (vka_tex.c img_create, rawv): Turnip on a7xx
+    // keeps UBWC whatever the image's view formats (ubwc_all_formats_compatible), and a raw R32_UINT view of an A2B10G10R10 target read compressed blocks
+    // Off unless DM_VK_UBWC_RAWVIEW=1 (the game's profile option): the device is made as before for every other game
+    const char *icc_env = getenv("DM_VK_UBWC_RAWVIEW");
+    int x_icc = icc_env && atoi(icc_env) && has_ext(de, nde, VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME);
+    if (x_icc) dext[ndext++] = VK_EXT_IMAGE_COMPRESSION_CONTROL_EXTENSION_NAME;
     V.mem_budget = has_ext(de, nde, VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);   // the image heap's budget, for the texture cache's limit (vka_tex.c img_limit_update)
     if (V.mem_budget) dext[ndext++] = VK_EXT_MEMORY_BUDGET_EXTENSION_NAME;
     free(de);
@@ -250,6 +261,7 @@ static int init_once(void) {
     VkPhysicalDeviceTransformFeedbackFeaturesEXT fxfb = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TRANSFORM_FEEDBACK_FEATURES_EXT};   // PEANUTS: transform feedback (vka_tf.c)
     VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT ffbl = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};   // PEANUTS: feedback loops
     VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT ffbd = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT};
+    VkPhysicalDeviceImageCompressionControlFeaturesEXT ficc = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_FEATURES_EXT};   // PEANUTS: raw views without UBWC
     void *chain = placed ? &fmp : NULL;
 #define LINK(on, st) if (on) { (st).pNext = chain; chain = &(st); }
     struct { VkStructureType sType; void *pNext; VkBool32 queuePerfHint; } fph = {(VkStructureType)1000302001};   // VkPhysicalDeviceQueuePerfHintFeaturesQCOM (not in the NDK's headers yet)
@@ -257,6 +269,7 @@ static int init_once(void) {
     LINK(core_m5 || x_m5, fm5)   // PEANUTS: bounded draw ranges
     LINK(x_xfb, fxfb)   // PEANUTS: transform feedback (vka_tf.c)
     LINK(x_fbl, ffbl) LINK(x_fbl, ffbd)   // PEANUTS: feedback loops (vka_draw.c)
+    LINK(x_icc, ficc)   // PEANUTS: raw views without UBWC (vka_tex.c)
 #undef LINK
     VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .pNext = chain};
     VkPhysicalDeviceVulkan12Features f12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &f13};
@@ -277,6 +290,7 @@ static int init_once(void) {
     if (!f12.timelineSemaphore || !f13.dynamicRendering) { VRED("the device lacks timeline semaphores (%d) or dynamic rendering (%d)", f12.timelineSemaphore, f13.dynamicRendering); return 0; }
     fxfb.geometryStreams = VK_FALSE; V.xfb = x_xfb && fxfb.transformFeedback;   // PEANUTS: transform feedback (vka_tf.c): captures of stream 0 only
     V.fb_loop = x_fbl && ffbl.attachmentFeedbackLoopLayout && ffbd.attachmentFeedbackLoopDynamicState;   // PEANUTS: feedback loops (vka_draw.c)
+    V.comp_ctl = x_icc && ficc.imageCompressionControl;   // PEANUTS: raw views without UBWC (vka_tex.c)
     V.imageless = f12.imagelessFramebuffer;   // (enabled with the rest of f12)
     V.draw_count = f12.drawIndirectCount;
     V.minmax = f12.samplerFilterMinmax;   // (enabled with the rest of f12)
@@ -382,7 +396,8 @@ static int init_once(void) {
         if (!V.vin_dyn) VLOG("vertex input dynamic state: off (%s; DM_VK_VIN_DYN=1: on), the vertex input goes into the pipeline", e && *e ? "DM_VK_VIN_DYN=0" : "Qualcomm driver before 512.800");
     }
     auto_log(&(vka_auto_in){.driver_id = V.driver_id, .qcom_old = V.qcom_old, .mesh_ext = mesh_ext, .memu = V.memu, .vin_dyn_ext = vin_dyn_ext,
-                            .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS}, pdr.driverName);
+                            .prof_one_lane = DM_GAME_NSUBGROUP_ONE_LANE, .prof_prepass_cut = DM_GAME_NMESH_PREPASS_CUT, .prof_oq_split = DM_GAME_OCCLUSION_SPLIT_PASS,
+                            .prof_push_desc_off = DM_GAME_PUSH_DESC_QCOM_OLD_OFF}, pdr.driverName);   // PEANUTS: push_desc_qcom_old
     vka_enc_install();
     vka_gbar_install();   // on top of the encoder: sees every work command the replay records (vka_gbar.c)
     const VkPhysicalDeviceLimits *lim = &V.props.limits;
@@ -431,6 +446,9 @@ static int init_once(void) {
 int vka_init(void) {
     if (__atomic_load_n(&g_state, __ATOMIC_ACQUIRE)) return g_state > 0;
     pthread_mutex_lock(&g_init_mu);
+    // PEANUTS: a guest Vulkan game makes its own device. A host one would start the NVN present thread (vka_present_init), which keeps the window from the guest's
+    // surface: the game then finds no queue family that can present and gives vkCreateDevice VK_QUEUE_FAMILY_IGNORED. Startup's pipeline prewarm asks first.
+    if (!g_state && vka_guest_enabled()) { VLOG("host Vulkan device: none, the game draws with its own (DM_GUEST_VULKAN)"); __atomic_store_n(&g_state, -1, __ATOMIC_RELEASE); }
     // With the host's FPCR: the driver compiles at device creation, and the threads it makes here inherit this thread's FPCR (often a game thread's)
     if (!g_state) { uint64_t f = vka_fp_host(NULL); __atomic_store_n(&g_state, init_once() ? 1 : -1, __ATOMIC_RELEASE); vka_fp_back(f); }
     pthread_mutex_unlock(&g_init_mu);
@@ -611,8 +629,8 @@ static uint64_t g_fence, g_submitted, g_done;
 static pthread_mutex_t g_fmu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_fcv = PTHREAD_COND_INITIALIZER, g_scv = PTHREAD_COND_INITIALIZER;
 
-uint64_t vka_fence_last(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence; pthread_mutex_unlock(&g_fmu); return f; }
-uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = ++g_fence; pthread_mutex_unlock(&g_fmu); return f; }
+uint64_t vka_fence_last(void) { return __atomic_load_n(&g_fence, __ATOMIC_ACQUIRE); }   // PEANUTS(upstream-candidate)
+uint64_t vka_fence_next(void) { pthread_mutex_lock(&g_fmu); uint64_t f = g_fence + 1; __atomic_store_n(&g_fence, f, __ATOMIC_RELEASE); pthread_mutex_unlock(&g_fmu); return f; }   // PEANUTS(upstream-candidate)
 void vka_fence_post(uint64_t fence, void *ops, int n, void (*run)(void *, int)) {
     pthread_mutex_lock(&g_fmu);
     while (g_post[fence % POST_RING].fence && g_post[fence % POST_RING].fence != fence) pthread_cond_wait(&g_fcv, &g_fmu);   // that slot's earlier fence has not completed yet
@@ -1129,9 +1147,6 @@ void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (bat
 // decides between its 20 and 30 fps: in one live session (CPU capped at 2.23 GHz) 85 % of the frames at 30 fps with the floor at 100, 0-16 % at 70 or with the
 // driver's governor. The cost is power while a frame's GPU work runs; a lower floor or 0 gives it back
 // A hint is the queue's state until changed; the kernel takes the highest of all queues' floors
-// PEANUTS: the default is 3 (the demand floor below), not 0: a fixed floor held the GPU at its highest clock every frame, and on a game whose GPU work is a small part of its
-// frame (The Legend of Zelda: Breath of the Wild 1.9.0 on the SM8850 phone: 4-5 ms of GPU work in a 33 ms frame) that was power spent for no frame. DM_VK_GPU_FLOOR_AUTO=0
-// gives the fixed floor back, 2 the fixed tail floor, and 1 the span-based one
 // DM_VK_GPU_FLOOR_AUTO=1 (live; default 0 = the fixed floor): the floor follows what the frame needs, between 0 and DM_VK_GPU_FLOOR. Each frame's span from the start of the replay's
 // recording of its first submission to the GPU end of its last (vka_exec.c, vka_floor_span: recording plus the GPU tail) is held against the period the frame aims at: the game's
 // shortest period (vka_floor_period_ns), not the period it presents at now. Over the last 30 frames: the 90th percentile within 2 ms of the period raises the floor a step (within
@@ -1192,7 +1207,11 @@ static int floor_auto(int top, uint64_t f) {
     // to reflect a failed drop.
     static uint64_t hold_until, backoff = 300, lowered_f;
     int step = host_bin ? top : 25;   // PEANUTS: #506
-    if (p90 > per - 0.5) cur = top;
+    // PEANUTS: on "highest only" kernels the raise waits until the frames run over the period (DM_VK_GPU_FLOOR_OVER, ms, default 0.5): at the governor's own
+    // clock a frame's span sits just under the period (Super Mario Bros. Wonder's map on the Thor: 9 ms at 680 MHz, 15.8 ms at 550, 59.3 fps either way), so the
+    // raise within 1 ms of the period sent it straight back to the highest clock and the floor never left it (2026-11-30)
+    if (host_bin ? p90 > per + VKA_ENVF("DM_VK_GPU_FLOOR_OVER", 0.5) : p90 > per - 0.5) cur = top;
+    else if (host_bin) { if (p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = 0; lowered_f = f; } }
     else if (p90 > per - hi) cur = cur + step > top ? top : cur + step;   // PEANUTS: #506
     else if (p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = cur - step < 0 ? 0 : cur - step; lowered_f = f; }
     if (cur > was && lowered_f && f - lowered_f < 300) { hold_until = f + backoff; backoff = backoff * 2 > 4800 ? 4800 : backoff * 2; lowered_f = 0; }
@@ -1315,46 +1334,24 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // every such submission handed over has completed. A submission is counted when its span op is posted (vka_floor_tail_add) and the count is given back by that op on
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 3) : -1; }
-uint64_t vka_frame(void); double mtl_gpu_ms(uint64_t f);
+// PEANUTS: DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
+// every scene (the beat, dm/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 0 elsewhere as before
+static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", !V.perf_hint && g_kg_host ? 1 : 0) : -1; }
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
-// PEANUTS: DM_VK_GPU_FLOOR_AUTO=3 (the default): the tail floor's level follows the GPU's own work instead of being held at DM_VK_GPU_FLOOR for every submission. Each frame's
-// GPU busy time (mtl_gpu_ms: its submissions' timestamps) is held against the period the frame aims at (vka_floor_period_ns), over the last 30 frames: a p90 over 70 % of it
-// raises the level a step, and one under 35 % for 60 frames since the last change lowers it a step, down to 0 (the driver's governor). A game whose GPU finishes in 1-5 ms of a
-// 33 ms frame then stops holding the highest clock through every submission; a GPU-bound one climbs back to DM_VK_GPU_FLOOR within a few windows
-static int floor_demand(int top, uint64_t f) {
-    static int cur = -1; static uint64_t last_f, changed_f;
-    if (cur < 0 || cur > top) cur = top;
-    if (f == last_f) return cur;
-    last_f = f;
-    uint64_t v[30]; int n = 0;
-    for (uint64_t g = f > 10 ? f - 10 : 0; g > 0 && g + 40 > f && n < 30; g--) { double gm = mtl_gpu_ms(g); if (gm > 0) v[n++] = (uint64_t)(gm * 1000.0); }
-    if (n < 20) return cur;   // no GPU times yet (a driver or build without them): the old fixed tail floor
-    qsort(v, n, sizeof *v, cmp_u64);
-    double p90 = v[n * 9 / 10] / 1000.0, per = vka_floor_period_ns() / 1e6;
-    int was = cur;
-    if (p90 > per * 0.70) cur = cur + 25 > top ? top : cur + 25;
-    else if (p90 < per * 0.35 && f - changed_f >= 60) cur = cur - 25 < 0 ? 0 : cur - 25;
-    if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor (demand) %d -> %d %%: frame %llu, GPU p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per); }
-    g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
-    return cur;
-}
-static int floor_tail_level(void) { int top = floor_top(); return floor_mode() == 3 ? floor_demand(top, vka_frame()) : top; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
 // the game could run at. Before 2026-11-05 there was no floor at all there: on Turnip DKB stayed at 20 fps with 33-36 ms of GPU time a frame, as the system driver did with
 // DM_VK_GPU_FLOOR=0. It has no level: DM_VK_GPU_FLOOR > 0 turns it on, 0 off, as does DM_VK_GPU_FLOOR_ADPF=0 (live); DM_VK_ADPF_SPAN set explicitly decides the reports. On the Adreno 840 with Turnip it did not raise the GPU clock (282-646 MHz, mean 380; 2026-11-05)
 int vka_floor_adpf(void) { return !V.perf_hint && !g_kg_n && floor_top() > 0 && VKA_ENV("DM_VK_GPU_FLOOR_ADPF", 1); }
-int vka_floor_tail_add(void) { int m = floor_mode(); if (m != 2 && m != 3) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
-void vka_floor_commit(int counted) { if (counted) floor_set_(floor_tail_level(), 1, 0); }   // before that submission is handed to the queue
+int vka_floor_tail_add(void) { if (floor_mode() != 2) return 0; atomic_fetch_add(&g_tail_n, 1); return 1; }   // vka_exec.c, a submission with draws: 1 = counted
+void vka_floor_commit(int counted) { if (counted) floor_set_(floor_top(), 1, 0); }   // before that submission is handed to the queue
 void vka_floor_done(int counted) {     // the completion thread, that submission done
     if (!counted) return;
     atomic_fetch_sub(&g_tail_n, 1);
-    int m = floor_mode();
-    if (m == 2 || m == 3) floor_set_(floor_tail_level(), 1, 0);
+    if (floor_mode() == 2) floor_set_(floor_top(), 1, 0);
 }
 void vka_gpu_floor(void) {
-    int mode = floor_mode(); if (mode < 0 || mode == 2 || mode == 3) return;
+    int mode = floor_mode(); if (mode < 0 || mode == 2) return;
     int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();

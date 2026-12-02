@@ -182,12 +182,6 @@ final class GameSettings {
                 picture.add(prepared(new Ui.Setting(a, "🎬", "3D scene", v -> scene(a, g, again)), sceneValue(a, g, SceneRes.presets(prof))).chevron(a));
         }
         { Ui.Setting cm = ScreenMode.row(a, g, again); if (cm != null) picture.add(cm); }   // PEANUTS: Console mode (Docked / Handheld)
-        {   // PEANUTS: Picture preset (Resolution scale and Upscaler together; PicturePresets)
-            if (!simple && !Prefs.dlssGame(id) && !ResScale.hidden(id)) {
-                int pp = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
-                picture.add(new Ui.Setting(a, "🎚️", "Picture preset", v -> picturePreset(a, g, again)).value(PicturePresets.shortName(pp)).note(PicturePresets.NOTE).chevron(a));
-            }
-        }
         { Ui.Setting rs = ResScale.row(a, g, again); if (rs != null) picture.add(rs); }   // PEANUTS: Resolution scale (the host's DM_RES_SCALE)
         if (prof != null && prof.renderCfg()) renderRows(a, g, prof, picture, again);   // Resolution, Upscaling quality, Graphics quality instead of Resolution (a render_cfg row)
         if (simple) {   // the Upscaler stays as stored (GameActivity reads the preference); only testers change it for a game with Resolution presets
@@ -204,7 +198,6 @@ final class GameSettings {
                 picture.add(new Ui.Setting(a, "✨", "FSR sharpness", v -> sharpness(a, g, again)).value(dflt(GameUpscaler.ownSharp(a, id), GameUpscaler.sharpName(a, id))).chevron(a).sub());
         }
         picture.add(new Ui.Setting(a, "📺", "Display", v -> display(a, g, again)).value(displayLabel(a, id)).chevron(a));   // PEANUTS: displayLabel (Fill)
-        picture.add(new Ui.Setting(a, "🎨", "Filters", v -> Filters.dialog(a, id, again)).value(Filters.summary(a, id)).chevron(a));   // PEANUTS: the ReShade-style filters
         if (!aspects(prof).isEmpty())   // a profile with a native aspect mod (game.tsv variant rows labelled w:h)
             picture.add(new Ui.Setting(a, "🔳", "Aspect ratio", v -> aspect(a, g, again)).value(aspectLabel(a, id)).chevron(a));
 
@@ -269,7 +262,16 @@ final class GameSettings {
                 }
             };
 
+            java.util.Set<String> groupsShown = new java.util.HashSet<>();   // PEANUTS: option groups
             for (Profile.Option opt : prof.options) {
+                // PEANUTS begin: an option group is one row at its first member's place, a radio choice like the Frame rate cap (optionGroup)
+                if (!opt.group.isEmpty()) {
+                    Profile.OptionGroup grp = null;
+                    for (Profile.OptionGroup x : prof.optionGroups) if (x.name.equals(opt.group)) grp = x;
+                    if (grp != null && groupsShown.add(grp.name)) options.add(optionGroupRow(a, g, prof, grp, packDir, again));
+                    continue;
+                }
+                // PEANUTS end
                 Ui.Setting setting = new Ui.Setting(a, optionIcon(opt.env), opt.label, null)
                         .toggle(a, Prefs.gameOption(a, id, opt.env), (button, checked) -> {
                             if (updating[0]) return;
@@ -289,6 +291,7 @@ final class GameSettings {
         options.add(new Ui.Setting(a, "🌐", "Game language", v -> language(a, g, again)).value(GameLanguage.label(Prefs.gameLang(a, id), phoneTag())).chevron(a));   // not a tester's knob: with the game's options, never folded
         if (prof != null && prof.timeOfDay)   // the one global setting (Prefs.timeOverride → DM_TIME), here for a game whose day/night cycle follows the user clock
             options.add(new Ui.Setting(a, "🕒", "Time of day", v -> TimeOfDay.dialog(a, again)).value(TimeOfDay.label(a)).chevron(a));
+        if (dev.peanuts.amiibo.AmiiboSwitch.offered(a, id)) options.add(new Ui.Setting(a, "🏷️", "amiibo", null).toggle(a, dev.peanuts.amiibo.AmiiboSwitch.on(a, id), (b, on) -> dev.peanuts.amiibo.AmiiboSwitch.game(a, id, on)).says(dev.peanuts.amiibo.AmiiboSwitch.ON, dev.peanuts.amiibo.AmiiboSwitch.OFF));   // PEANUTS: amiibo for this game (#582), with its options above Mods & Cheats: off unless turned on here or for every game in Settings › Users
 
         // ---- Controls ----
         controls.add(new Ui.Setting(a, "📳", "Rumble", null).toggle(a, Prefs.rumble(a, id), (b, on) -> Prefs.rumble(a, id, on)).says("The controller, or the phone without one", "No rumble"));
@@ -309,8 +312,9 @@ final class GameSettings {
                 .says("Repeated meshes drawn as one", "One draw per mesh"));
         advanced.add(new Ui.Setting(a, "🧱", "Classic render passes", null).toggle(a, Prefs.classicPasses(a, id), (b, on) -> Prefs.classicPasses(a, id, on))
                 .says("Less CPU a pass on Qualcomm's driver", "Dynamic rendering"));
-        advanced.add(new Ui.Setting(a, "🧵", "Background pipelines", null).toggle(a, Prefs.psoAsync(a, id), (b, on) -> Prefs.psoAsync(a, id, on))
-                .says("A short pop-in, not a stutter", "Made when first drawn: may stutter"));
+        Ui.Setting pso = new Ui.Setting(a, "🧵", "Background pipelines", null).toggle(a, Prefs.psoAsync(a, id), (b, on) -> { Prefs.psoAsync(a, id, on); refresh[0].run(); })   // PEANUTS(upstream-candidate)
+                .says("A short pop-in, not a stutter", "Made when first drawn: may stutter");
+        advanced.add(track(recRows, Recommend.PSO_ASYNC, pso));   // PEANUTS(upstream-candidate)
         advanced.add(new Ui.Setting(a, "💾", "RAM saver", null).toggle(a, Prefs.ramSaver(a, id), (b, on) -> Prefs.ramSaver(a, id, on))
                 .says("Texture data in a file: needs GBs free", "Texture data in compressed RAM"));
         advanced.add(new Ui.Setting(a, "⚡", "Use fast cores", null).toggle(a, Prefs.pinThreads(a, id), (b, on) -> Prefs.pinThreads(a, id, on))
@@ -745,8 +749,25 @@ final class GameSettings {
     // fills the screen with nothing stretched and no bars. It is Aspect ratio's Screen shape under another name (the same stored choice, ScreenShape.CHOICE), read at the
     // game's start; Fit and Stretch leave that choice, and a fixed Aspect ratio shape stays what it was.
     static final String FILL_NAME = "Fill the screen (the game draws for this screen's shape; from the next start)";
-    static boolean fillable(Profile p) { return p != null && (!p.cameraAspects.isEmpty() || !p.aspectPlan.isEmpty()); }
-    static boolean filling(android.content.Context a, String id) { return fillable(Profile.of(id)) && ScreenShape.CHOICE.equals(Prefs.aspect(a, id)); }
+    // Fill only for the pack's own main build (Profile.fillable, issue #362): a profile whose aspect_plan rows are for another version (Breath of the Wild's are
+    // 1.6.0's) offered it, and the game then started at 16:9
+    static boolean fillable(Profile p, String mainBuild) { return p != null && p.fillable(mainBuild); }
+    static boolean fillable(android.content.Context a, String id) { return fillable(Profile.of(id), mainBuild(a, id)); }
+    static boolean filling(android.content.Context a, String id) { return fillable(a, id) && ScreenShape.CHOICE.equals(Prefs.aspect(a, id)); }
+    /** The main build of the title's pack (BuildCheck.builds; its list entry played last), null when there is none or it cannot be read */
+    static String mainBuild(android.content.Context a, String id) {
+        Game hit = null;
+        for (Game g : Game.load(a)) if (g.titleId.equalsIgnoreCase(id) && (hit == null || g.used > hit.used)) hit = g;
+        return hit == null ? null : mainBuild(hit);
+    }
+    static String mainBuild(Game g) {
+        if (g == null || g.packDir == null || g.packDir.isEmpty()) return null;
+        try {
+            return BuildCheck.builds(Pack.read(new File(g.packDir))).get("main");
+        } catch (java.io.IOException | RuntimeException e) {
+            return null;   // no pack yet, or not readable: Fill is offered as the profile has it
+        }
+    }
     static String displayLabel(android.content.Context a, String id) { return filling(a, id) ? "Fill the screen" : Prefs.DISPLAY_NAMES[Prefs.stretch(a, id) ? 1 : 0]; }
     /** Display's choice w: 0 Fit, 1 Stretch, 2 Fill (a fillable game only). The dialog below and the adb control's set display (dev.peanuts.ctl.Up) both store it here */
     static void setDisplay(android.content.Context a, String id, int w) {
@@ -756,7 +777,7 @@ final class GameSettings {
     }
     // PEANUTS end
     private static void display(MainActivity a, Game g, Runnable done) {
-        boolean fill = fillable(Profile.of(g.titleId));   // PEANUTS: a third choice for a game that can fill
+        boolean fill = fillable(Profile.of(g.titleId), mainBuild(g));   // PEANUTS: a third choice for a game that can fill (this pack's build, #362)
         boolean guess = fill && Profile.of(g.titleId).aspectUntested;   // PEANUTS: rows nobody has seen on a device (game.tsv aspect_plan_untested)
         String[] names = fill ? new String[] {Prefs.DISPLAY_NAMES[0], Prefs.DISPLAY_NAMES[1], FILL_NAME + (guess ? ". Untested on this game: it may look wrong or not start; pick Fit to go back" : "")} : Prefs.DISPLAY_NAMES;   // PEANUTS
         new PadFocus.Builder(a).setTitle("Display · " + g.name).setSingleChoiceItems(names, filling(a, g.titleId) ? 2 : Prefs.stretch(a, g.titleId) ? 1 : 0, (x, w) -> {   // PEANUTS: names, Fill
@@ -767,6 +788,37 @@ final class GameSettings {
     }
 
     // PEANUTS: xbox(), the Xbox button labels picker, is removed (owner 2026-11-26)
+
+    // PEANUTS begin: an option group's row (game.tsv option_group): its label, the choice (Default or a member's label) as the value, what the choice does under it, and
+    // a single-choice dialog as the Frame rate cap's; restart options only (game.py), so it applies at the next start
+    private static Ui.Setting optionGroupRow(MainActivity a, Game g, Profile prof, Profile.OptionGroup grp, File packDir, Runnable again) {
+        List<Profile.Option> members = Profile.groupMembers(prof.options, grp.name);
+        Profile.Option cur = Profile.groupChoice(prof.options, grp.name, env -> Prefs.gameOption(a, g.titleId, env));
+        Ui.Setting s = new Ui.Setting(a, optionIcon(members.get(0).env), grp.label, v -> optionGroup(a, g, prof, grp, again)).chevron(a);
+        s.value(cur == null ? "Default" : cur.label).note(cur == null ? grp.description : cur.description);
+        s.status(cur != null && !cur.isSupported(packDir) ? "Needs Prepare again: patches the game's code (Storage › Prepare again)" : null);
+        return s;
+    }
+
+    private static void optionGroup(MainActivity a, Game g, Profile prof, Profile.OptionGroup grp, Runnable done) {
+        List<Profile.Option> members = Profile.groupMembers(prof.options, grp.name);
+        Profile.Option cur = Profile.groupChoice(prof.options, grp.name, env -> Prefs.gameOption(a, g.titleId, env));
+        String[] labels = new String[members.size() + 1];
+        boolean[] enabled = new boolean[labels.length];
+        labels[0] = "Default"; enabled[0] = true;
+        int checked = 0;
+        for (int k = 0; k < members.size(); k++) {
+            labels[k + 1] = members.get(k).label; enabled[k + 1] = true;
+            if (members.get(k) == cur) checked = k + 1;
+        }
+        new PadFocus.Builder(a).setTitle(grp.label + " · " + g.name).setSingleChoiceItems(capItems(a, labels, enabled), checked, (x, w) -> {
+            Prefs.gameOptionGroup(a, g.titleId, grp.name, w == 0 ? null : members.get(w - 1).env);
+            x.dismiss();
+            done.run();
+        }).setNegativeButton("Cancel", null).show();
+    }
+    // PEANUTS end
+
     private static android.widget.ListAdapter capItems(MainActivity a, String[] labels, boolean[] enabled) {
         return new android.widget.ArrayAdapter<String>(a, android.R.layout.simple_list_item_single_choice, labels) {
             @Override public boolean areAllItemsEnabled() { return false; }
@@ -867,25 +919,6 @@ final class GameSettings {
     private static void upscaler(MainActivity a, Game g, Runnable done) {   // the Upscaler (GameUpscaler: DM_VK_NDSR and the present's scaling); the in-game panel changes it live
         choose(a, "Upscaler · " + g.name, GameUpscaler.MODES, firstLabel(recLabel(GameUpscaler.MODES, Recommend.UPSCALERS, Prefs.rec(a, g.titleId, Recommend.UPSCALER)), GameUpscaler.MODES[GameUpscaler.mode(a)]), GameUpscaler.ownMode(a, g.titleId), GameUpscaler.mode(a, g.titleId),
                v -> GameUpscaler.mode(a, g.titleId, v), done);
-    }
-
-    // PEANUTS: one choice setting the Resolution scale and the Upscaler together (PicturePresets); Custom leaves the two rows as they are
-    private static void picturePreset(MainActivity a, Game g, Runnable done) {
-        String id = g.titleId;
-        String[] labels = new String[PicturePresets.count() + 1];
-        labels[0] = "Custom (the rows below)";
-        System.arraycopy(PicturePresets.NAMES, 0, labels, 1, PicturePresets.count());
-        int cur = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
-        new PadFocus.Builder(a).setTitle("Picture preset · " + g.name)
-                .setSingleChoiceItems(labels, cur + 1, (d, w) -> {
-                    if (w > 0) {
-                        int i = w - 1;
-                        ResScale.set(a, id, PicturePresets.quarters(i));
-                        GameUpscaler.mode(a, id, PicturePresets.upscaler(i));
-                    }
-                    d.dismiss();
-                    done.run();
-                }).setNegativeButton("Cancel", null).show();
     }
 
     private static void sharpness(MainActivity a, Game g, Runnable done) {   // FSR's RCAS sharpening (GameUpscaler, DM_VK_NDSR_SHARP)

@@ -35,55 +35,26 @@ public final class PanelJvmTest {
         check(DlssTune.showsClarity(0) && !DlssTune.showsClarity(1) && !DlssTune.showsClarity(2) && DlssTune.showsClarity(7), "clarity only with GSR 2 (out of range reads as GSR 2)");
         check(DlssTune.showsSharp(0) && DlssTune.showsSharp(1) && !DlssTune.showsSharp(2), "sharpness with GSR 2 and FSR 1");
         check(DlssTune.sharpTitle(0).equals("Temporal sharpness") && DlssTune.sharpTitle(1).equals("FSR sharpness") && DlssTune.sharpTitle(3).equals("Sharpness"), "the sharpness row's name by mode");
-        // PEANUTS: SGSR 1 at the present: the stored choice 4 (and an unknown one) sends DM_VK_FSR=2
+        // PEANUTS begin: DM_VK_PRESENT_SGSR
         // The stored Upscaler choice (ndsr_choice2: 0 Nearest, 1 Bilinear, 2 FSR 1, 3 Native, 4 SGSR 1 the default) drives the present alone: SGSR 1 and unknown -> SGSR 1,
         // FSR 1 -> FSR 1, Bilinear and Native -> bilinear, Nearest -> nearest
-        String[][] present = {{"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=1"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0"}, {"DM_VK_FSR=1", "DM_VK_PRESENT_NEAREST=0"},
-                              {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0"}, {"DM_VK_FSR=2", "DM_VK_PRESENT_NEAREST=0"}};
+        String[][] present = {{"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=1", "DM_VK_PRESENT_SGSR=0"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0"},
+                              {"DM_VK_FSR=1", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0"}, {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0"},
+                              {"DM_VK_FSR=0", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=1"}};
         for (int c = 0; c < 5; c++) {
             java.util.List<String> l = DlssTune.lines(0, 2, 3, c, 0.25f);
-            check(l.get(4).equals(present[c][0]) && l.get(6).equals(present[c][1]), "stored choice " + c + ": " + l);
+            check(l.get(4).equals(present[c][0]) && l.get(6).equals(present[c][1]) && l.get(7).equals(present[c][2]), "stored choice " + c + ": " + l);
         }
         check(DlssTune.presentOf(4) == DlssTune.PRESENT_SGSR && DlssTune.presentOf(2) == DlssTune.PRESENT_FSR && DlssTune.presentOf(1) == DlssTune.PRESENT_BILINEAR
                 && DlssTune.presentOf(3) == DlssTune.PRESENT_BILINEAR && DlssTune.presentOf(0) == DlssTune.PRESENT_NEAREST, "presentOf");
         for (int c : new int[] {5, 9, -1}) check(DlssTune.presentOf(c) == DlssTune.PRESENT_SGSR && DlssTune.lines(0, 2, 3, c, 0.25f).equals(DlssTune.lines(0, 2, 3, 4, 0.25f)), "unknown stored choice " + c + ": as the default, SGSR 1");
-        check(DlssTune.lines(0, 2, 3, DlssTune.UPSCALER_DEFAULT, 0.25f).equals(java.util.List.of("DM_VK_DLSS=3", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=2", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0")),
+        check(DlssTune.lines(0, 2, 3, DlssTune.UPSCALER_DEFAULT, 0.25f).equals(java.util.List.of("DM_VK_DLSS=3", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=1")),
               "unset (the default SGSR 1): GSR 2 c2 / 15, present SGSR 1: " + DlssTune.lines(0, 2, 3, 4, 0.25f));
-        check(DlssTune.lines(1, 2, 3, 1, 0.25f).equals(java.util.List.of("DM_VK_DLSS=2", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0")), "FSR 1, present bilinear");
-        check(DlssTune.lines(2, 0, 0, 0, -1f).equals(java.util.List.of("DM_VK_DLSS=1", "DM_VK_GSR2_CLARITY=0", "DM_VK_DLSS_SHARP=0", "DM_VK_FSR3_SHARP=0.00", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=-1.0", "DM_VK_PRESENT_NEAREST=1")), "bilinear, present nearest");
+        check(DlssTune.lines(1, 2, 3, 1, 0.25f).equals(java.util.List.of("DM_VK_DLSS=2", "DM_VK_GSR2_CLARITY=2", "DM_VK_DLSS_SHARP=15", "DM_VK_FSR3_SHARP=0.50", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=0.25", "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=0")), "FSR 1, present bilinear");
+        check(DlssTune.lines(2, 0, 0, 0, -1f).equals(java.util.List.of("DM_VK_DLSS=1", "DM_VK_GSR2_CLARITY=0", "DM_VK_DLSS_SHARP=0", "DM_VK_FSR3_SHARP=0.00", "DM_VK_FSR=0", "DM_VK_FSR_SHARP=-1.0", "DM_VK_PRESENT_NEAREST=1", "DM_VK_PRESENT_SGSR=0")), "bilinear, present nearest");
+        // PEANUTS end
         check(DlssTune.lines(9, 9, 9, 9, 0.25f).equals(DlssTune.lines(0, 2, 3, 4, 0.25f)), "out of range: the defaults");
         for (int c = -1; c < 7; c++) for (String l : DlssTune.lines(0, 2, 3, c, 0.25f)) check(!l.startsWith("DM_VK_NDSR"), "no NDSR line");
-        // The normal Upscaler row's present value (PresentScale): FSR 1 -> 1, SGSR 1 -> 2, the blit for Nearest, Bilinear and Native
-        // PEANUTS: PresentScale
-        check(PresentScale.value(2) == PresentScale.FSR && PresentScale.value(4) == PresentScale.SGSR, "present scale: FSR 1 and SGSR 1");
-        for (int m : new int[] {0, 1, 3, 5, -1}) check(PresentScale.value(m) == PresentScale.OFF, "present scale: the blit for " + m);
-        // PEANUTS: PicturePresets: the four pairs, and Custom for anything the two rows hold another way
-        check(PicturePresets.count() == 4, "four presets");
-        check(PicturePresets.find(3, 4) == 0 && PicturePresets.find(4, 4) == 1 && PicturePresets.find(4, 2) == 2 && PicturePresets.find(6, 1) == 3, "the preset pairs");
-        for (int[] p : new int[][] {{4, 0}, {2, 4}, {6, 2}, {3, 2}, {6, 4}}) check(PicturePresets.find(p[0], p[1]) == PicturePresets.CUSTOM, "custom " + p[0] + "/" + p[1]);
-        check(PicturePresets.name(-1).equals("Custom") && PicturePresets.shortName(PicturePresets.CUSTOM).equals("Custom") && PicturePresets.shortName(0).equals("Performance"), "preset names");
-        // PEANUTS: Bannerlator's filters' steps and host line (FilterValues)
-        check(FilterValues.casAt(0) == 0 && FilterValues.casAt(20) == 100 && FilterValues.debandAt(20) == 100, "CAS and deband steps");
-        check(FilterValues.brightnessAt(0) == -100 && FilterValues.brightnessAt(10) == 0 && FilterValues.brightnessAt(20) == 100, "brightness steps");
-        check(FilterValues.contrastAt(0) == -100 && FilterValues.contrastAt(10) == 0 && FilterValues.contrastAt(20) == 100, "contrast steps");
-        check(FilterValues.gammaAt(0) == 50 && FilterValues.gammaAt(5) == 100 && FilterValues.gammaAt(20) == 250, "gamma steps");
-        check(FilterValues.saturationAt(0) == 0 && FilterValues.saturationAt(10) == 100 && FilterValues.saturationAt(20) == 200, "saturation steps");
-        for (int i = 0; i < FilterValues.STEPS; i++)
-            check(FilterValues.casIndex(FilterValues.casAt(i)) == i && FilterValues.debandIndex(FilterValues.debandAt(i)) == i
-                  && FilterValues.brightnessIndex(FilterValues.brightnessAt(i)) == i && FilterValues.contrastIndex(FilterValues.contrastAt(i)) == i
-                  && FilterValues.gammaIndex(FilterValues.gammaAt(i)) == i && FilterValues.saturationIndex(FilterValues.saturationAt(i)) == i, "filter step round trip " + i);
-        check(FilterValues.neutral(0) && !FilterValues.neutral(1), "neutral");
-        check(FilterValues.line(0, 0, 0, 0, 0).equals("DM_VK_FILTERS=0,0.000,0.000,0.000,0.000"), "neutral line");
-        check(FilterValues.line(2, 0.55f, 0, 0, 0).equals("DM_VK_FILTERS=2,0.550,0.000,0.000,0.000"), "CAS line");
-        check(FilterValues.line(7, 0.12f, 0.10f, 1.05f, 1.20f).equals("DM_VK_FILTERS=7,0.120,0.100,1.050,1.200"), "color line");
-        check(FilterValues.casIndex(999) == 20 && FilterValues.gammaIndex(-5) == 0, "out of range clamps");
-        // PEANUTS: gyro aim's lines (GyroValues): the switch, activator, Hold/Toggle and the steps
-        String[] gy = GyroValues.lines(true, 2, false, 6, 4, 1, 4, true, false);
-        check(gy[0].equals("DM_GYRO_AIM=1") && gy[1].equals("DM_GYRO_ACT=2") && gy[2].equals("DM_GYRO_HOLD=0")
-              && gy[3].equals("DM_GYRO_SENS=4.00") && gy[4].equals("DM_GYRO_DEAD=0.12") && gy[5].equals("DM_GYRO_SMOOTH=0.20")
-              && gy[6].equals("DM_GYRO_MIN=0.20") && gy[7].equals("DM_GYRO_INVX=1") && gy[8].equals("DM_GYRO_INVY=0"), "gyro lines");
-        check(java.util.Arrays.equals(GyroValues.lines(false, 9, true, -1, 99, -1, -1, false, false),
-                                      GyroValues.lines(false, 4, true, 3, 2, 2, 3, false, false)), "gyro out of range: the defaults");
         // The panel's presets: Normal is the panel as it was (420 dp, at most 55 % of the width), each larger one wider, taller rows and larger text
         check(PanelLook.widthPx(1, 3f, 2400) == 1260, "normal: 420 dp: " + PanelLook.widthPx(1, 3f, 2400));
         check(PanelLook.widthPx(1, 3f, 1600) == 880, "normal: 55 % of a narrow screen: " + PanelLook.widthPx(1, 3f, 1600));
