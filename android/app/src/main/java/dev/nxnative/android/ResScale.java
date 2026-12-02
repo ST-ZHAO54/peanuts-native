@@ -31,9 +31,6 @@ final class ResScale {
     /** The default for every game, in quarters (1x when nothing is chosen) */
     static int global(Context c) { return QUARTERS[index(Prefs.of(c).getInt(KEY, ONE))]; }
 
-    /** The default's name, as the row shows it */
-    static String label(Context c) { return NAMES[index(global(c))]; }
-
     static void global(Context c, int quarters) {
         if (quarters == ONE) Prefs.of(c).edit().remove(KEY).commit();
         else Prefs.of(c).edit().putInt(KEY, quarters).commit();
@@ -73,16 +70,15 @@ final class ResScale {
         return s.note(NOTE);
     }
 
-    /** Settings › Performance and picture: the change repaints the rows through done (the Picture preset's value follows) */
-    static Ui.Setting defaultRow(MainActivity a, Runnable done) {
+    /** Settings › Performance and picture */
+    static Ui.Setting defaultRow(MainActivity a) {
         Ui.Setting[] s = new Ui.Setting[1];
         s[0] = new Ui.Setting(a, "🔍", "Resolution scale", v -> new PadFocus.Builder(a).setTitle("Resolution scale")
                 .setSingleChoiceItems(NAMES, index(global(a)), (d, w) -> {
                     global(a, QUARTERS[w]);
-                    s[0].value(label(a));
+                    s[0].value(NAMES[index(global(a))]);
                     d.dismiss();
-                    done.run();
                 }).setNegativeButton("Cancel", null).show()).chevron(a);
-        return s[0].value(label(a)).note(NOTE);
+        return s[0].value(NAMES[index(global(a))]).note(NOTE);
     }
 }

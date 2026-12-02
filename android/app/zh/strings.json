@@ -3170,8 +3170,7 @@
 "import: cannot mark ": "导入：无法标记 "
 },
 "run(Ldev/peanuts/build/BuildRequest;Ljava/lang/String;)[Ljava/lang/String;": {
-"Build cancelled.": "构建已取消。",
-"peanuts.build": "游戏文件： "
+"Build cancelled.": "构建已取消。"
 },
 "runItem(Ldev/peanuts/build/BuildQueue;Ldev/peanuts/build/BuildQueue$Item;)V": {
 "Android has no record of why": "Android 没有记录原因"
@@ -3548,9 +3547,6 @@
 "gameLive(Ldev/peanuts/ctl/Request;Ldev/peanuts/ctl/Result;)V": {
 "No game runs.": "没有游戏在运行。",
 "The game that runs is ": "正在运行的游戏是 "
-},
-"headless(Ldev/peanuts/ctl/Request;Ldev/peanuts/ctl/Result;)V": {
-"peanuts-ctl-build-log": "游戏库在 ctl/library.json 和 status.json 中。"
 },
 "job(Landroid/app/Activity;Ldev/peanuts/ctl/Request;Ldev/peanuts/ctl/Result;)V": {
 " was pressed.": " 被按下。",
@@ -5788,8 +5784,7 @@
 "Settings": "设置"
 },
 "explainSection(Ljava/lang/String;)V": {
-"Settings": "设置",
-"about": "关于"
+"Settings": "设置"
 },
 "hub(Landroid/app/Activity;)Landroid/widget/LinearLayout;": {
 "Search settings": "搜索设置",
@@ -5811,8 +5806,7 @@
 "results(Landroid/app/Activity;Landroid/app/AlertDialog;Landroid/widget/LinearLayout;Ljava/lang/String;)V": {
 "A row's name, a word of what it does or its value. Advanced's switches are found too.": "行的名称、用途中的一个词或它的值。「高级」中的开关也能搜到。",
 "Nothing matches. Try another word, or a word of what the setting does.": "没有匹配项。换个词试试，或用描述该设置作用的词。",
-"Settings": "设置",
-"settings": "设置"
+"Settings": "设置"
 },
 "sidebar(Landroid/app/Activity;Landroid/widget/LinearLayout;)V": {
 "Settings": "设置"

@@ -21,6 +21,20 @@
 
 [Supported games](#supported-games) | [Features](#features) | [What you need](#what-you-need) | [Getting started](#getting-started) | [Settings](#settings-worth-knowing) | [Companions](#companions) | [FAQ](#faq) | [Contributing](#contributing) | [Credits](#credits-and-license) <!-- PEANUTS -->
 
+## This fork's changes / 与原版的区别 <!-- PEANUTS -->
+
+This is an unofficial fork of [igawa6/peanuts-native](https://github.com/igawa6/peanuts-native), merged with upstream 0.1.10. The rest of this page is the original README.
+
+这是原版 Peanuts Native 的非官方分支，已合并上游 0.1.10，与原版的区别如下。
+
+- **中文界面：** 编译时用 `android/app/zh/strings.json` 把界面文字换成中文，源码保持英文。用 `-PnxZh=false` 可以编出英文版。上游新增的界面文字暂时还是英文。
+- **主页顶部：** 左上角图标点开是设置，标题下的版本号已去掉。
+- **陀螺仪瞄准：** 手机陀螺仪映射到 1P 右摇杆，可按游戏单独开启和调参数。
+- **体感默认值：** 手柄自带陀螺仪默认关闭，默认使用手机陀螺仪；体感灵敏度默认 100 %，并带平滑。
+- **游戏配置：** 编入 `dm/games` 里全部 Switch 1 配置，不只是发布列表里的游戏（能编译不代表都能正常运行）。
+
+**In English:** a Chinese UI applied at build time (`-PnxZh=false` for English), Settings on the header icon with no build line, phone gyro aim, phone-first motion defaults, and every Switch 1 profile in `dm/games` built in.
+
 ## What it is
 
 Peanuts Native turns a dump of a Switch 1 game you own into an Android app on your phone. It is not an emulator. The
