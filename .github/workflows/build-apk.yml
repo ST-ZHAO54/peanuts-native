@@ -1,0 +1,87 @@
+# Fork: builds this fork's Peanuts APK on GitHub (peanuts/scripts/build-fork.sh), with the native libraries of an official
+# igawa6/peanuts-native release APK as the stage. Run it by hand (Actions › build-apk › Run workflow), or it runs on every push to my-changes.
+# Signing: put base64 of your ~/.android/debug.keystore in the repository secret DEBUG_KEYSTORE_B64, so the APK installs over the one on
+# your phone (same signature, data kept). Without it the runner's own debug key signs the APK and you would have to uninstall first.
+name: build-apk
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "igawa6/peanuts-native release tag for the native libraries (empty: the latest release)"
+        required: false
+        default: ""
+  push:
+    branches: [my-changes]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/node_modules /opt/ghc /usr/local/share/boost /usr/local/.ghcup "$AGENT_TOOLSDIRECTORY/CodeQL" || true; df -h /
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Python packages the build's tools import
+        run: python -m pip install lz4==4.4.5 capstone==5.0.9 fonttools==4.67.0
+      - name: Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-36" > /dev/null
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEY" ]; then mkdir -p ~/.android; echo "$KEY" | base64 -d > ~/.android/debug.keystore; echo "using DEBUG_KEYSTORE_B64";
+          else echo "::warning::DEBUG_KEYSTORE_B64 is not set: the APK is signed with the runner's own debug key and will not install over your current app"; fi
+      - name: Stage from the official release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/rel"
+          gh release download $TAG --repo igawa6/peanuts-native --pattern 'PeanutsNative-*.apk' --dir "$RUNNER_TEMP/rel"
+          apk=$(ls "$RUNNER_TEMP"/rel/PeanutsNative-*.apk | head -1); echo "release APK: $apk"
+          echo "RELEASE_APK=$(basename "$apk")" >> "$GITHUB_ENV"
+          sh peanuts/scripts/build-fork.sh --stage "$apk" "$RUNNER_TEMP/stage"
+      - name: Build
+        run: |
+          export NX_STAGE="$RUNNER_TEMP/stage" GRADLE="$GITHUB_WORKSPACE/android/app/gradlew"
+          chmod +x "$GRADLE"
+          sh peanuts/scripts/build-fork.sh -q apk
+          ls -la android/app/out/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: peanuts-apk
+          path: android/app/out/nxnative-android-peanuts.apk
+          retention-days: 30
+      - name: Publish as a release of this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(echo "$RELEASE_APK" | sed -E 's/PeanutsNative-(.*)\.apk/\1/')
+          tag="fork-$ver-$(git rev-parse --short HEAD)"
+          gh release create "$tag" android/app/out/nxnative-android-peanuts.apk --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Peanuts Native $ver (fork, $(git rev-parse --short HEAD))" \
+            --notes "Built by GitHub Actions from ${GITHUB_REF_NAME} ($(git rev-parse --short HEAD)) with the native libraries of igawa6/peanuts-native $RELEASE_APK." \
+            || echo "::warning::release $tag exists already"
