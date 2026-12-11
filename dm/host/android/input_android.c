@@ -537,19 +537,28 @@ static void *motion_thread(void *arg) {
     // to set NULL callback but not allowed for this looper" in logcat). The queue then never woke the poll: the thread read the sensors when its 200 ms timeout ran out, so
     // motion reached the game in bursts five times a second, up to 200 ms late (aiming by gyroscope trailed the hand and moved in steps)
     ALooper *lp = ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS); atomic_store(&g_mo_looper, lp);
-    ASensorManager *m = ASensorManager_getInstanceForPackage("dev.nxnative.host");
+    // Use ASensorManager_getInstance() so SensorService resolves the calling app's actual package/UID instead of a hardcoded mismatched package name ("dev.nxnative.host").
+    ASensorManager *m = ASensorManager_getInstance();
     const ASensor *acc = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_ACCELEROMETER) : NULL, *gyr = m ? ASensorManager_getDefaultSensor(m, ASENSOR_TYPE_GYROSCOPE) : NULL;
     ASensorEventQueue *q = m ? ASensorManager_createEventQueue(m, lp, 1, NULL, NULL) : NULL;
     int gyro = gyr && !env_off("DM_MOTION") && !env_off("DM_PHONE_MOTION");
-    if (!q || !acc) { LOG("[RED] input: no accelerometer (sensor manager %p): no phone motion", (void *)m); atomic_store(&g_mo_run, 0); }
+    if (!q || (!acc && !gyro)) { LOG("[RED] input: no phone motion sensors (sensor manager %p, acc %p, gyr %p)", (void *)m, (const void *)acc, (const void *)gyr); atomic_store(&g_mo_run, 0); }
     else {
-        // PEANUTS: 200 Hz, the console's own six-axis rate and the most Android gives without the high-sampling-rate permission (was 100 Hz): a sample per entry of the history a game reads
-        ASensorEventQueue_registerSensor(q, acc, 5000, 0);
-        if (gyro) ASensorEventQueue_registerSensor(q, gyr, 5000, 0);
-        LOG("input: phone sensors on: accelerometer for shakes%s", gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION)" : " (no gyroscope)");
+        // PEANUTS: 200 Hz (5000 us); fall back to the sensor's minDelay or 100 Hz if 5000 us is rejected
+        if (acc && ASensorEventQueue_registerSensor(q, acc, 5000, 0) < 0) {
+            int md = ASensor_getMinDelay(acc); int r = md > 5000 ? md : 10000;
+            if (ASensorEventQueue_registerSensor(q, acc, r, 0) < 0) ASensorEventQueue_enableSensor(q, acc);
+        }
+        if (gyro && ASensorEventQueue_registerSensor(q, gyr, 5000, 0) < 0) {
+            int md = ASensor_getMinDelay(gyr); int r = md > 5000 ? md : 10000;
+            if (ASensorEventQueue_registerSensor(q, gyr, r, 0) < 0 && ASensorEventQueue_enableSensor(q, gyr) < 0)
+                LOG("[RED] input: failed to register phone gyroscope (minDelay %d us)", md);
+        }
+        LOG("input: phone sensors on: %s%s", acc ? "accelerometer for shakes" : "no accelerometer",
+            gyro ? ", gyroscope as player 1's six-axis sensor" : gyr ? " (gyroscope off by DM_MOTION / DM_PHONE_MOTION)" : " (no gyroscope)");
     }
     nxin_shake sh = {0}; const char *e = getenv("DM_SHAKE_G"); sh.thr = e && atof(e) > 0 ? (float)atof(e) : 1.5f;
-    float a[3] = {0, 0, 9.80665f}; int have_a = 0; uint64_t last_gyro = 0;   // PEANUTS: the last gyro sample time, for the aim angle
+    float a[3] = {0, 0, 9.80665f}; uint64_t last_gyro = 0;   // PEANUTS: the last gyro sample time, for the aim angle
     // PEANUTS: the gyroscope's delivery, logged every 10 s: how many samples, their spacing by the sensor's clock, and how long after its measurement a sample got here (10 s after the start, then every minute)
     struct { uint64_t t0, last, n, late_max, gap_max, late_sum, every; } ms = {.every = 10000000000ull};   // the first line after 10 s, then one a minute
     while (atomic_load(&g_mo_run)) {
@@ -562,16 +571,18 @@ static void *motion_thread(void *arg) {
           uint64_t now = now_ns(); int64_t off = (int64_t)now - ((int64_t)bt.tv_sec * 1000000000ll + bt.tv_nsec);
           for (ssize_t i = 0; i < n; i++) {
             if (ev[i].type == ASENSOR_TYPE_ACCELEROMETER) {
-                memcpy(a, ev[i].acceleration.v, sizeof a); have_a = 1;
+                memcpy(a, ev[i].acceleration.v, sizeof a);
                 float g[3] = {-a[0] / 9.80665f, -a[1] / 9.80665f, -a[2] / 9.80665f};
                 uint64_t want = nxin_shake_feed(&sh, g, (uint64_t)ev[i].timestamp) ? DM_BTN_SHAKE : 0;
                 pthread_mutex_lock(&g_mu);
                 if (want != g_shake_btn) { g_shake_btn = want; touch_once(); publish_touch_pad(); }
                 pthread_mutex_unlock(&g_mu);
-            } else if (ev[i].type == ASENSOR_TYPE_GYROSCOPE && have_a) {
+            } else if (ev[i].type == ASENSOR_TYPE_GYROSCOPE) {
                 float acc_s[3], rot_s[3];
                 nxin_motion_to_switch(atomic_load(&g_rotation), a, ev[i].vector.v, acc_s, rot_s);
-                int64_t ts = ev[i].timestamp + off; uint64_t t = ts > 0 && (uint64_t)ts < now ? (uint64_t)ts : now;   // PEANUTS: the sample's own time, never in the future
+                int64_t ts = ev[i].timestamp + off;
+                // Guard against sensor HALs that stamp CLOCK_MONOTONIC instead of CLOCK_BOOTTIME (off < -deep_sleep_time), which would otherwise look stale (>300ms) and be dropped.
+                uint64_t t = ts > 0 && (uint64_t)ts < now && now - (uint64_t)ts <= 200000000ull ? (uint64_t)ts : now;
                 // PEANUTS: gyro aim (peanuts_gyro.h) takes the gyro for the right stick while it is on; off keeps the six-axis path below unchanged
                 uint64_t pb = 0;
                 pthread_mutex_lock(&g_mu);

@@ -3,6 +3,7 @@
     <!-- All files access: the host opens the game folder and the pack folder by their /storage paths (POSIX open, not the Storage Access Framework) -->
     <!-- Vibrate: the game's rumble on the phone's motor when the controller has none (Rumble.java) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />   <!-- PEANUTS: the game hold (dev.peanuts.GameHold) -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />   <!-- PEANUTS -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />   <!-- PEANUTS: Overnight's alarm at the night's start (dev.peanuts.build.BuildService.nightAlarm); Android 14+ asks the player (LibrarySettings) -->
