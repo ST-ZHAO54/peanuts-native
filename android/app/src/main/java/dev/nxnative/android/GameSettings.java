@@ -199,7 +199,7 @@ final class GameSettings {
         }
         { Ui.Setting cm = ScreenMode.row(a, g, again); if (cm != null) picture.add(cm); }   // PEANUTS: Console mode (Docked / Handheld)
         {   // PEANUTS: Picture preset (Resolution scale and Upscaler together; PicturePresets)
-            if (!simple && !Prefs.dlssGame(id) && !ResScale.hidden(id)) {
+            if (!simple && !Prefs.dlssGame(id)) {
                 int pp = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
                 picture.add(new Ui.Setting(a, "🎚️", "Picture preset", v -> picturePreset(a, g, again)).value(PicturePresets.shortName(pp)).note(PicturePresets.NOTE).chevron(a));
             }
@@ -923,7 +923,7 @@ final class GameSettings {
         labels[0] = "Custom (the rows below)";
         System.arraycopy(PicturePresets.NAMES, 0, labels, 1, PicturePresets.count());
         int cur = PicturePresets.find(ResScale.quarters(a, id), GameUpscaler.mode(a, id));
-        new PadFocus.Builder(a).setTitle("Picture preset · " + g.name)
+        new dev.peanuts.ui.Sheet(a).setTitle("Picture preset · " + g.name)
                 .setSingleChoiceItems(labels, cur + 1, (d, w) -> {
                     if (w > 0) {
                         int i = w - 1;

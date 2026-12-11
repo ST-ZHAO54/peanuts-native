@@ -103,7 +103,7 @@ final class Filters {
         build(c, box, st);
         ScrollView scroll = new ScrollView(c);
         scroll.addView(box);
-        new PadFocus.Builder(c).setTitle("Filters").setView(scroll)
+        new dev.peanuts.ui.Sheet(c).setTitle("Filters").setView(scroll)
                 .setPositiveButton("OK", (d, w) -> { st.commit(); done.run(); })
                 .setNegativeButton("Cancel", null).show();
     }

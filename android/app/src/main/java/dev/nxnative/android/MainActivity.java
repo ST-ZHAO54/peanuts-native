@@ -1744,7 +1744,7 @@ public final class MainActivity extends Activity {
         labels[0] = "Custom (the rows below)";
         System.arraycopy(PicturePresets.NAMES, 0, labels, 1, PicturePresets.count());
         int cur = PicturePresets.find(ResScale.global(this), GameUpscaler.mode(this));
-        new PadFocus.Builder(this).setTitle("Picture preset")
+        new dev.peanuts.ui.Sheet(this).setTitle("Picture preset")
                 .setSingleChoiceItems(labels, cur + 1, (d, w) -> {
                     if (w > 0) {
                         int i = w - 1;

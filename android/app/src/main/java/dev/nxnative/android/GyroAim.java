@@ -80,7 +80,7 @@ final class GyroAim {
         build(c, box, st);
         ScrollView scroll = new ScrollView(c);
         scroll.addView(box);
-        new PadFocus.Builder(c).setTitle("Gyro aim").setView(scroll)
+        new dev.peanuts.ui.Sheet(c).setTitle("Gyro aim").setView(scroll)
                 .setPositiveButton("OK", (d, w) -> { st.commit(); done.run(); })
                 .setNegativeButton("Cancel", null).show();
     }
