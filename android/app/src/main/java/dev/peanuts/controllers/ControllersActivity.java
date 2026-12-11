@@ -414,7 +414,6 @@ public final class ControllersActivity extends Activity implements InputManager.
             list.addView(item("Sticks", "Dead zone " + PadSetup.percent(s.dzLeft) + " and " + PadSetup.percent(s.dzRight), v -> { mode = STICKS; render(); }));
             boolean rumbles = vibrator(d) != null;
             list.addView(item("Rumble", rumbles ? PadSetup.RUMBLE_NAMES[s.rumble] : sentOnByAyn(d) ? "Not while the AYN Thor's mapping service passes it on" : "Not on this controller", rumbles ? v -> rumble(d) : null));
-            list.addView(item("Motion", motionLine(d), null));
             buttons.setFocusedByDefault(true);   // a controller's first press after a touch lands here, not on Back
             if (!buttons.isInTouchMode()) buttons.requestFocus();   // at once: a press right after this must not be undone by a late focus
         }

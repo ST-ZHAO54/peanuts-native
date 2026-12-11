@@ -775,7 +775,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         env.add("DM_MOTION_SENS=" + Prefs.motionFactor(this, id));   // Game settings › Controls › Motion sensitivity (the phone's gyro, 100 % unless the player chose; env.txt lines come later and win)
         GyroAim.env(this, id, env);   // PEANUTS: gyro aim (Game settings › Controls, the in-game panel; GyroAim, DM_GYRO_*)
         env.add("DM_MOTION_SMOOTH=20");   // the phone gyro's low-pass, ms: a held phone's noise and tremor shook the aim (DM_MOTION_SMOOTH, env.txt wins)
-        if (!Prefs.padMotion(this, id)) env.add("DM_PAD_MOTION=0");   // Game settings › Controls › Controller motion (env.txt wins)
+        if (!Prefs.padMotion(this, id)) { env.add("DM_PAD_MOTION=0"); env.add("DM_PHONE_MOTION=1"); }   // Game settings › Controls › Controller motion (env.txt wins): phone gyro first unless manually enabled
         if (Prefs.stretch(this, id)) env.add("DM_VK_STRETCH=1");   // Game settings › Display › Stretch to screen (or the in-game panel's Picture rows)
         String aspect = Prefs.aspect(this, id), variant = aspect == null || Profile.of(id) == null ? null : Profile.of(id).aspectVariant(aspect);
         // PEANUTS: aspect_plan rows (aspect_plan.h) are exact-build: pass them, and a shape, only for a main build they name
