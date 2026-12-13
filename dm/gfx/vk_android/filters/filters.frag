@@ -182,16 +182,32 @@ const mat3 REC709_TO_REC2020 = mat3(
     0.3292820, 0.9195400, 0.0880132,
     0.0433136, 0.0113612, 0.8955950
 );
-vec3 hdr10(vec3 sdr, float peakNits, float paperWhite, float boost, float sat, int swapHdr) {
-    vec3 lin = srgbToLinear(clamp(sdr, 0.0, 1.0));
+vec3 hdr10(vec2 uv, vec2 res, float peakNits, float paperWhite, float boost, float sat, int swapHdr) {
+    vec3 sdr = src(uv);
+    // Subtle local micro-contrast (Clarity) before linear expansion so textures keep Fake HDR's 3D pop
+    vec2 p = 1.0 / res;
+    vec3 blur = (src(uv + vec2(-1.5, -1.5) * p) + src(uv + vec2(1.5, -1.5) * p)
+               + src(uv + vec2(-1.5,  1.5) * p) + src(uv + vec2(1.5,  1.5) * p)
+               + src(uv + vec2( 0.0, -2.5) * p) + src(uv + vec2(0.0,  2.5) * p)
+               + src(uv + vec2(-2.5,  0.0) * p) + src(uv + vec2(2.5,  0.0) * p)) * 0.125;
+    sdr = clamp(sdr + (sdr - blur) * 0.30, 0.0, 1.0);
+
+    vec3 lin = srgbToLinear(sdr);
     float y = dot(lin, REC709);
-    vec3 satLin = max(mix(vec3(y), lin, clamp(sat, 0.0, 2.0)), vec3(0.0));
-    float peak = clamp(peakNits, 300.0, 2000.0);
+    // Shadow/midtone contrast toe so raising paper white does not wash out darks
+    float yRich = mix(pow(max(y, 0.0), 1.18), y, smoothstep(0.15, 0.70, y));
+    // Smart vibrance + Hunt-effect saturation compensation for high-luminance OLED viewing
+    float mx = max(lin.r, max(lin.g, lin.b)), mn = min(lin.r, min(lin.g, lin.b));
+    float cSat = (mx - mn) / max(mx, 1e-4);
+    float effSat = clamp(sat, 0.0, 2.0) * (1.0 + 0.18 * (1.0 - cSat) + 0.12 * smoothstep(0.35, 1.0, y));
+    vec3 satLin = max(mix(vec3(y), lin, effSat), vec3(0.0));
+
+    float peak = clamp(peakNits, 300.0, 2400.0);
     float pw = clamp(paperWhite, 80.0, 500.0);
     float pwr = clamp(boost, 0.5, 2.5);
     // Smooth highlight expansion above mid-tones toward peak brightness
-    float hi = max(y - 0.28, 0.0) / 0.72;
-    float targetNits = pw * y + (peak - pw) * pow(hi, pwr) * smoothstep(0.25, 0.95, y);
+    float hi = max(y - 0.25, 0.0) / 0.75;
+    float targetNits = pw * yRich + (peak - pw) * pow(hi, pwr) * smoothstep(0.22, 0.92, y);
     vec3 linNits = satLin * (targetNits / max(y, 1e-5));
     if (swapHdr == 1) {
         vec3 rec2020 = max(REC709_TO_REC2020 * linNits, vec3(0.0));
@@ -289,6 +305,6 @@ void main() {
     else if (mode == 5) col = filmicClarity(uv, gRes, a, b, c, d);
     else if (mode == 6) col = deband(uv, gRes, a, gl_FragCoord.xy);
     else if (mode == 7) col = colorGrade(col, a, b, c, d);
-    else if (mode == 8) col = hdr10(col, a, b, c, d, int(pc.q.z + 0.5));
+    else if (mode == 8) col = hdr10(uv, gRes, a, b, c, d, int(pc.q.z + 0.5));
     o = vec4(mode == 8 && pc.q.z > 1.5 ? max(col, vec3(0.0)) : clamp(col, 0.0, 1.0), 1.0);
 }

@@ -58,13 +58,14 @@ final class Filters {
         else if (key.equals(HDR_STR_KEY)) def = 50;
         else if (key.equals(HDR_GLOW_KEY)) def = 40;
         else if (key.equals(HDR_SHADOW_KEY)) def = 25;
-        else if (key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY) || key.equals(FILMIC_SAT_KEY)) def = 110;
+        else if (key.equals(HDR_SAT_KEY) || key.equals(FILMIC_SAT_KEY)) def = 110;
+        else if (key.equals(HDR10_SAT_KEY)) def = 120;
         else if (key.equals(VIB_AMT_KEY)) def = 30;
         else if (key.equals(VIB_VIG_KEY)) def = 15;
         else if (key.equals(FILMIC_CLARITY_KEY)) def = 45;
         else if (key.equals(FILMIC_CURVE_KEY)) def = 60;
         else if (key.equals(HDR10_PEAK_KEY)) def = 1000;
-        else if (key.equals(HDR10_PAPER_KEY)) def = 200;
+        else if (key.equals(HDR10_PAPER_KEY)) def = 160;
         else if (key.equals(HDR10_BOOST_KEY)) def = 120;
         return clampKey(key, Prefs.of(c).getInt(Prefs.gameKey(key, id), def));
     }
