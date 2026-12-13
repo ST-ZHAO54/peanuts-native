@@ -33,9 +33,10 @@ final class FilterValues {
 
     static boolean neutral(int mode) { return mode == 0; }
 
-    /** The host's line: mode, then the mode's four factors */
-    static String line(int mode, float a, float b, float c, float d) {
-        return String.format(Locale.ROOT, "DM_VK_FILTERS=%d,%.3f,%.3f,%.3f,%.3f", mode, a, b, c, d);
+    /** The host's line: mode, then the mode's four factors, plus optional secondary filter */
+    static String line(int mode, float a, float b, float c, float d) { return line(mode, a, b, c, d, 0); }
+    static String line(int mode, float a, float b, float c, float d, int sec) {
+        return String.format(Locale.ROOT, "DM_VK_FILTERS=%d,%.3f,%.3f,%.3f,%.3f,%d", mode, a, b, c, d, sec);
     }
 
     private static int clamp(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }

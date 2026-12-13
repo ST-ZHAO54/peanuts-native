@@ -20,7 +20,7 @@ import java.util.function.IntConsumer;
 final class Filters {
     private Filters() {}
 
-    static final String MODE_KEY = "filter_mode";
+    static final String MODE_KEY = "filter_mode", SEC_KEY = "filter_secondary";
     static final String CAS_KEY = "filter_cas", DEBAND_KEY = "filter_deband", COLOR_BRI_KEY = "filter_color_brightness",
             COLOR_CON_KEY = "filter_color_contrast", COLOR_GAMMA_KEY = "filter_color_gamma", COLOR_SAT_KEY = "filter_color_saturation",
             HDR_STR_KEY = "filter_hdr_strength", HDR_GLOW_KEY = "filter_hdr_glow", HDR_SHADOW_KEY = "filter_hdr_shadow", HDR_SAT_KEY = "filter_hdr_sat",
@@ -28,8 +28,9 @@ final class Filters {
             FILMIC_CLARITY_KEY = "filter_filmic_clarity", FILMIC_CURVE_KEY = "filter_filmic_curve", FILMIC_EXP_KEY = "filter_filmic_exp", FILMIC_SAT_KEY = "filter_filmic_sat",
             HDR10_PEAK_KEY = "filter_hdr10_peak", HDR10_PAPER_KEY = "filter_hdr10_paper", HDR10_BOOST_KEY = "filter_hdr10_boost", HDR10_SAT_KEY = "filter_hdr10_sat";
     static final String[] MODES = {"Off", "FXAA 3.11", "CAS", "Fake HDR", "Vibrance", "Filmic Clarity", "Deband", "Color", "HDR10 (True HDR)"};
+    static final String[] SEC_MODES = {"None", "FXAA 3.11", "Deband", "CAS Sharpen"};
     static final int OFF = 0, FXAA = 1, CAS = 2, HDR = 3, VIBRANCE = 4, FILMIC = 5, DEBAND = 6, COLOR = 7, HDR10 = 8;
-    static final String[] VALUE_KEYS = {CAS_KEY, DEBAND_KEY, COLOR_BRI_KEY, COLOR_CON_KEY, COLOR_GAMMA_KEY, COLOR_SAT_KEY,
+    static final String[] VALUE_KEYS = {SEC_KEY, CAS_KEY, DEBAND_KEY, COLOR_BRI_KEY, COLOR_CON_KEY, COLOR_GAMMA_KEY, COLOR_SAT_KEY,
             HDR_STR_KEY, HDR_GLOW_KEY, HDR_SHADOW_KEY, HDR_SAT_KEY,
             VIB_AMT_KEY, VIB_WARM_KEY, VIB_VIG_KEY,
             FILMIC_CLARITY_KEY, FILMIC_CURVE_KEY, FILMIC_EXP_KEY, FILMIC_SAT_KEY,
@@ -75,38 +76,42 @@ final class Filters {
         push(c, id);
     }
 
-    /** The row's value: "Off", or the chosen filter and its main value */
+    /** The row's value: "Off", or the chosen filter (+ secondary filter when stacked) */
     static String summary(Context c, String id) {
-        switch (mode(c, id)) {
-        case FXAA: return "FXAA 3.11";
-        case CAS: return "CAS " + get(c, id, CAS_KEY) + "%";
-        case HDR: return "Fake HDR " + get(c, id, HDR_STR_KEY) + "%";
-        case VIBRANCE: return "Vibrance " + get(c, id, VIB_AMT_KEY);
-        case FILMIC: return "Filmic Clarity";
-        case DEBAND: return "Deband " + get(c, id, DEBAND_KEY) + "%";
-        case COLOR: return "Color grade";
-        case HDR10: return "HDR10 · " + get(c, id, HDR10_PEAK_KEY) + " nits";
+        int m = mode(c, id), s = get(c, id, SEC_KEY);
+        String base;
+        switch (m) {
+        case FXAA: base = "FXAA 3.11"; break;
+        case CAS: base = "CAS " + get(c, id, CAS_KEY) + "%"; break;
+        case HDR: base = "Fake HDR " + get(c, id, HDR_STR_KEY) + "%"; break;
+        case VIBRANCE: base = "Vibrance " + get(c, id, VIB_AMT_KEY); break;
+        case FILMIC: base = "Filmic Clarity"; break;
+        case DEBAND: base = "Deband " + get(c, id, DEBAND_KEY) + "%"; break;
+        case COLOR: base = "Color grade"; break;
+        case HDR10: base = "HDR10 · " + get(c, id, HDR10_PEAK_KEY) + " nits"; break;
         default: return "Off";
         }
+        return s > 0 && s < SEC_MODES.length ? base + " + " + SEC_MODES[s] : base;
     }
 
     /** The host's line for a run (env.txt lines come after it and win) */
     static String line(Context c, String id) {
+        int sec = get(c, id, SEC_KEY);
         switch (mode(c, id)) {
-        case FXAA: return FilterValues.line(1, 0, 0, 0, 0);
-        case CAS: return FilterValues.line(2, get(c, id, CAS_KEY) / 100f, 0, 0, 0);
+        case FXAA: return FilterValues.line(1, 0, 0, 0, 0, sec);
+        case CAS: return FilterValues.line(2, get(c, id, CAS_KEY) / 100f, 0, 0, 0, sec);
         case HDR: return FilterValues.line(3, get(c, id, HDR_STR_KEY) / 100f, get(c, id, HDR_GLOW_KEY) / 100f,
-                                           get(c, id, HDR_SHADOW_KEY) / 100f, get(c, id, HDR_SAT_KEY) / 100f);
+                                           get(c, id, HDR_SHADOW_KEY) / 100f, get(c, id, HDR_SAT_KEY) / 100f, sec);
         case VIBRANCE: return FilterValues.line(4, get(c, id, VIB_AMT_KEY) / 100f, get(c, id, VIB_WARM_KEY) / 100f,
-                                                get(c, id, VIB_VIG_KEY) / 100f, 0);
+                                                get(c, id, VIB_VIG_KEY) / 100f, 0, sec);
         case FILMIC: return FilterValues.line(5, get(c, id, FILMIC_CLARITY_KEY) / 100f, get(c, id, FILMIC_CURVE_KEY) / 100f,
-                                              get(c, id, FILMIC_EXP_KEY) / 100f, get(c, id, FILMIC_SAT_KEY) / 100f);
-        case DEBAND: return FilterValues.line(6, get(c, id, DEBAND_KEY) / 100f, 0, 0, 0);
+                                              get(c, id, FILMIC_EXP_KEY) / 100f, get(c, id, FILMIC_SAT_KEY) / 100f, sec);
+        case DEBAND: return FilterValues.line(6, get(c, id, DEBAND_KEY) / 100f, 0, 0, 0, sec);
         case COLOR: return FilterValues.line(7, get(c, id, COLOR_BRI_KEY) / 100f, get(c, id, COLOR_CON_KEY) / 100f,
-                                             get(c, id, COLOR_GAMMA_KEY) / 100f, get(c, id, COLOR_SAT_KEY) / 100f);
+                                             get(c, id, COLOR_GAMMA_KEY) / 100f, get(c, id, COLOR_SAT_KEY) / 100f, sec);
         case HDR10: return FilterValues.line(8, get(c, id, HDR10_PEAK_KEY), get(c, id, HDR10_PAPER_KEY),
-                                             get(c, id, HDR10_BOOST_KEY) / 100f, get(c, id, HDR10_SAT_KEY) / 100f);
-        default: return FilterValues.line(0, 0, 0, 0, 0);
+                                             get(c, id, HDR10_BOOST_KEY) / 100f, get(c, id, HDR10_SAT_KEY) / 100f, sec);
+        default: return FilterValues.line(0, 0, 0, 0, 0, 0);
         }
     }
 
@@ -195,6 +200,9 @@ final class Filters {
         }
         box.addView(g);
 
+        LinearLayout secRow = new LinearLayout(c); secRow.setOrientation(LinearLayout.VERTICAL); box.addView(secRow);
+        addSlider(c, secRow, "Secondary filter (stack)", SEC_MODES, clamp(st.value(SEC_KEY), 0, SEC_MODES.length - 1), "None", "CAS", i -> st.value(SEC_KEY, i));
+
         LinearLayout cas = new LinearLayout(c); cas.setOrientation(LinearLayout.VERTICAL); box.addView(cas);
         addSlider(c, cas, "Sharpness", CAS_NAMES, FilterValues.casIndex(st.value(CAS_KEY)), "Soft", "Sharp", i -> st.value(CAS_KEY, FilterValues.casAt(i)));
         LinearLayout deb = new LinearLayout(c); deb.setOrientation(LinearLayout.VERTICAL); box.addView(deb);
@@ -226,6 +234,7 @@ final class Filters {
 
         Runnable sync = () -> {
             int m = st.mode();
+            secRow.setVisibility(m != OFF ? android.view.View.VISIBLE : android.view.View.GONE);
             cas.setVisibility(m == CAS ? android.view.View.VISIBLE : android.view.View.GONE);
             deb.setVisibility(m == DEBAND ? android.view.View.VISIBLE : android.view.View.GONE);
             col.setVisibility(m == COLOR ? android.view.View.VISIBLE : android.view.View.GONE);
@@ -257,6 +266,7 @@ final class Filters {
     }
 
     private static int clampKey(String key, int v) {
+        if (key.equals(SEC_KEY)) return clamp(v, 0, SEC_MODES.length - 1);
         if (key.equals(COLOR_BRI_KEY) || key.equals(COLOR_CON_KEY) || key.equals(VIB_AMT_KEY) || key.equals(VIB_WARM_KEY) || key.equals(FILMIC_EXP_KEY)) return clamp(v, -100, 100);
         if (key.equals(COLOR_GAMMA_KEY) || key.equals(HDR10_BOOST_KEY)) return clamp(v, 50, 250);
         if (key.equals(COLOR_SAT_KEY) || key.equals(HDR_SAT_KEY) || key.equals(FILMIC_SAT_KEY) || key.equals(HDR10_SAT_KEY)) return clamp(v, 0, 200);

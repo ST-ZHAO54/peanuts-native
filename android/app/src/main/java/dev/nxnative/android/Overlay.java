@@ -236,12 +236,20 @@ final class Overlay {
         } else if (gpu && fresh && rate[5] >= 0) {
             line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         }
-        if (cpu) caps(s);
+        if (cpu) {
+            caps(s);
+            String freq = liveCpuFreq();
+            if (!freq.isEmpty()) line(s, freq);
+        }
         if (soc) dev.peanuts.overlay.SocTemp.append(s);   // PEANUTS: SoC temperature line (SocTemp)
         if (bat && batLevel >= 0) {
             float w = Prefs.overlayItem(ctx, "power") && dev.peanuts.overlay.Hud.classic(ctx) ? dev.peanuts.overlay.Hud.power(ctx, charging) : Float.NaN;   // PEANUTS: one power reading (Hud.power)
             line(s, (Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, "%.0f°C ", batTemp)) + batLevel + (charging ? "% ⚡\uFE0E" : "%")
                     + dev.peanuts.overlay.FrameStats.powerText(w, charging));
+            if (!Float.isNaN(batTemp) && batTemp >= 43.0f) {
+                s.append(" HOT");
+                s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
         if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
             line(s, MemText.app(rss));
@@ -252,6 +260,17 @@ final class Overlay {
             }
         }
         return dev.peanuts.overlay.Hud.table(ctx, s, rate, fresh, level, mainCap(), batTemp, batLevel, charging, rss, memTotal, memAvail, memLow);   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read   // PEANUTS: the table style (Hud)
+    }
+
+    private static String liveCpuFreq() {
+        long maxKhz = 0;
+        for (int i = 0; i < 8; i++) {
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.FileReader("/sys/devices/system/cpu/cpu" + i + "/cpufreq/scaling_cur_freq"))) {
+                long k = Long.parseLong(r.readLine().trim());
+                if (k > maxKhz) maxKhz = k;
+            } catch (Exception ignored) {}
+        }
+        return maxKhz > 0 ? String.format(Locale.ROOT, "CPU %.2f GHz", maxKhz / 1e6f) : "";
     }
 
     /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */

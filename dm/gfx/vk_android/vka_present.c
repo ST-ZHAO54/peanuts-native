@@ -598,17 +598,18 @@ static int sgsr_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
 // after it, so the overlay keeps its colours. The copy is one image per frame
 static struct { int state; VkFormat fmt; VkPipeline pipe; VkPipelineLayout lay; VkDescriptorSetLayout dsl; VkDescriptorPool pool; VkDescriptorSet set[NFRAME]; VkSampler samp;
                 VkImage img[NFRAME]; VkDeviceMemory mem[NFRAME]; VkImageView view[NFRAME]; VkFormat ifmt[NFRAME]; uint32_t w[NFRAME], h[NFRAME]; } g_filters;
-static int filters_values(float p[5]) {
+static int filters_values(float p[6]) {
     const char *e = getenv("DM_VK_FILTERS");
     if (!e || !*e) return 0;
-    float m, a, b, c, d;
-    if (sscanf(e, "%f,%f,%f,%f,%f", &m, &a, &b, &c, &d) != 5) return 0;
+    float m = 0, a = 0, b = 0, c = 0, d = 0, sec = 0;
+    int n = sscanf(e, "%f,%f,%f,%f,%f,%f", &m, &a, &b, &c, &d, &sec);
+    if (n < 5) return 0;
     int mode = (int)(m + 0.5f);
     if (mode < 1 || mode > 8) return 0;
-    p[0] = (float)mode; p[1] = a; p[2] = b; p[3] = c; p[4] = d;
+    p[0] = (float)mode; p[1] = a; p[2] = b; p[3] = c; p[4] = d; p[5] = n >= 6 ? sec : 0.0f;
     return 1;
 }
-static int swap_hdr_wanted(void) { float p[5]; return filters_values(p) && (int)(p[0] + 0.5f) == 8; }
+static int swap_hdr_wanted(void) { float p[6]; return filters_values(p) && (int)(p[0] + 0.5f) == 8; }
 static int filters_ready(VkFormat fmt) {
     if (g_filters.state > 0 && g_filters.fmt == fmt) return 1;
     if (g_filters.state < 0) return 0;
@@ -663,7 +664,7 @@ static int filters_mid(unsigned k, uint32_t w, uint32_t h) {
 }
 // The presented image copied into frame k's filters image, then the pass over the picture's rectangle only (the letterbox bars keep their black): the fill is a copy of
 // the swapchain pixel, so the pass may filter in place. 0 = nothing recorded
-static int filters_apply(VkCommandBuffer cb, unsigned k, uint32_t idx, const float p[5], int dx, int dy, int dw, int dh) {
+static int filters_apply(VkCommandBuffer cb, unsigned k, uint32_t idx, const float p[6], int dx, int dy, int dw, int dh) {
     if (!g_swap_copy || !g_sview[idx] || !filters_mid(k, g_ext.width, g_ext.height)) return 0;
     VkImageCopy rg = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {g_ext.width, g_ext.height, 1}};
     vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -683,7 +684,7 @@ static int filters_apply(VkCommandBuffer cb, unsigned k, uint32_t idx, const flo
     case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: v = (VkViewport){(float)(W - dx - dw), (float)(H - dy - dh), (float)dw, (float)dh, 0, 1}; break;
     default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; break;
     }
-    float pc[12] = {p[0], p[1], p[2], p[3], p[4], (float)(g_fi & 255), (float)g_swap_hdr, 0, v.x, v.y, v.width, v.height};   // p, q (d, frame, hdr), dest in the swapchain's own space
+    float pc[12] = {p[0], p[1], p[2], p[3], p[4], (float)(g_fi & 255), (float)g_swap_hdr, p[5], v.x, v.y, v.width, v.height};   // p, q (d, frame, hdr, sec), dest in the swapchain's own space
     VkRect2D sc = {{(int32_t)v.x, (int32_t)v.y}, {(uint32_t)v.width, (uint32_t)v.height}};
     VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};   // the bars keep their black
@@ -1161,7 +1162,7 @@ static int present_one(const pq_item *it) {
     } else if (im && !blit) VRED_ONCE("window texture serial %llu (format %#x) cannot be blitted to the swapchain: presented black", (unsigned long long)im->serial, im->d.format);
     if (blit >= 0) vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
     {   // PEANUTS: the ReShade-style filters (DM_VK_FILTERS), after the present's own scaling and before the overlay
-        float fp[5];
+        float fp[6];
         if (im && filters_values(fp)) {
             if (g_swap_copy && filters_ready(g_swap_fmt) && filters_apply(cb, k, idx, fp, dx, dy, dw, dh)) { /* filtered */ }
             else { static int told; if (!told++) VLOG("filters wanted but not used: TRANSFER_SRC %d, attachment view %d, format %d", g_swap_copy, g_sview[idx] != VK_NULL_HANDLE, g_swap_fmt); }

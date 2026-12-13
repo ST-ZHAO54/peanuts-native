@@ -7,7 +7,7 @@
 // and its ColorEffect / DebandEffect shaders, adapted to this pass (a push-constant block, picture-local uv, a clamped sampler). CAS's core is AMD FidelityFX CAS,
 // Copyright (c) 2017-2019 Advanced Micro Devices, Inc., SPDX-License-Identifier: MIT. See android/NOTICE.md.
 //
-// p: mode (0 Off, 1 FXAA 3.11, 2 CAS, 3 Fake HDR, 4 Vibrance, 5 Filmic Clarity, 6 Deband, 7 Color, 8 HDR10), a, b, c; q: d, frame counter, swap_hdr (0 SDR, 1 PQ, 2 scRGB);
+// p: mode (0 Off, 1 FXAA 3.11, 2 CAS, 3 Fake HDR, 4 Vibrance, 5 Filmic Clarity, 6 Deband, 7 Color, 8 HDR10), a, b, c; q: d, frame counter, swap_hdr (0 SDR, 1 PQ, 2 scRGB), secondary filter (0 None, 1 FXAA 3.11, 2 Deband, 3 CAS);
 // dest: the picture's rectangle in the swapchain. Mode parameters: CAS sharpness a; Fake HDR strength a, glow b, shadow lift c, saturation d;
 // Vibrance vibrance a, warmth b, vignette c; Filmic Clarity clarity a, filmic b, exposure c, saturation d; Deband strength a;
 // Color brightness a, contrast b, gamma c, saturation d; HDR10 peak nits a, paper white nits b, highlight boost c, saturation d.
@@ -25,10 +25,12 @@ vec2 gRes;    // the picture's size, as the effects know it
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 // The copy at the picture-local uv (clamped to the picture)
-vec3 src(vec2 uv) {
+vec3 srcRaw(vec2 uv) {
     uv = clamp(uv, vec2(0.0), vec2(1.0));
     return textureLod(tex, (pc.dest.xy + uv * pc.dest.zw) / gSize, 0.0).rgb;
 }
+int gPreMode = 0;
+vec3 src(vec2 uv) { return srcRaw(uv); }
 // The copy at a picture-local pixel, edges clamped
 vec3 px(ivec2 p) {
     p = clamp(p, ivec2(0), ivec2(pc.dest.zw) - 1);
@@ -290,21 +292,60 @@ vec3 colorGrade(vec3 c, float brightness, float contrast, float gamma, float sat
     return pow(c, vec3(1.0 / clamp(gamma, 0.1, 5.0)));
 }
 
+// Post-CAS sharpen on an already-computed center color (for secondary CAS stacking)
+vec3 postCas(vec3 e, ivec2 sp, float sharpness) {
+    float peak = -1.0 / mix(8.0, 5.0, clamp(sharpness, 0.0, 1.0));
+    vec3 b = px(sp + ivec2(0, -1)), d = px(sp + ivec2(-1, 0)), f = px(sp + ivec2(1, 0)), h = px(sp + ivec2(0, 1));
+    float mnG = min(min(min(d.g, e.g), f.g), min(b.g, h.g));
+    float mxG = max(max(max(d.g, e.g), f.g), max(b.g, h.g));
+    float ampG = sqrt(clamp(min(mnG, 1.0 - mxG) / max(mxG, 1.0 / 1024.0), 0.0, 1.0));
+    float wG = ampG * peak;
+    return (b * wG + d * wG + f * wG + h * wG + e) / (1.0 + 4.0 * wG);
+}
+
 void main() {
     gSize = vec2(textureSize(tex, 0));
     gRes = pc.dest.zw;
     vec2 uv = (gl_FragCoord.xy - pc.dest.xy) / pc.dest.zw;
     ivec2 sp = ivec2(gl_FragCoord.xy - pc.dest.xy);
     int mode = int(pc.p.x + 0.5);
+    int sec = int(pc.q.w + 0.5);
     float a = pc.p.y, b = pc.p.z, c = pc.p.w, d = pc.q.x;
     vec3 col = src(uv);
+    // Secondary pre-pass (1 = FXAA 3.11, 2 = Deband) before main color/HDR pass
+    if (sec == 1 && mode != 1) col = fxaa(uv, gRes);
+    else if (sec == 2 && mode != 6) col = deband(uv, gRes, 0.45, gl_FragCoord.xy);
+
     if (mode == 1) col = fxaa(uv, gRes);
     else if (mode == 2) col = cas(sp, a);
-    else if (mode == 3) col = hdr(uv, gRes, a, b, c, d);
-    else if (mode == 4) col = vibranceFilter(uv, a, b, c);
+    else if (mode == 3) {
+        if (sec == 1 || sec == 2) {
+            // Apply Fake HDR curve over pre-filtered pixel
+            vec3 base = col;
+            vec3 outc = pow(max(base, vec3(0.0)), vec3(mix(1.0, 1.55, clamp(a, 0.0, 1.0))));
+            float luma = dot(outc, REC709);
+            outc += vec3(clamp(c, 0.0, 1.0) * 0.12 * exp(-luma * 5.0));
+            outc = outc / (1.0 + max(outc - 0.85, vec3(0.0)) * 0.35);
+            col = mix(vec3(dot(outc, REC709)), outc, clamp(d, 0.0, 2.0));
+        } else col = hdr(uv, gRes, a, b, c, d);
+    }
+    else if (mode == 4) {
+        if (sec == 1 || sec == 2) {
+            float w = clamp(b, -1.0, 1.0) * 0.14;
+            vec3 vc = clamp(vec3(col.r * (1.0 + w), col.g * (1.0 + w * 0.2), col.b * (1.0 - w)), 0.0, 1.0);
+            float sat = max(vc.r, max(vc.g, vc.b)) - min(vc.r, min(vc.g, vc.b));
+            float luma = dot(vc, REC709);
+            vc = mix(vec3(luma), vc, 1.0 + clamp(a, -1.0, 1.5) * (1.0 - sat));
+            vec2 vd = uv * 2.0 - 1.0;
+            col = clamp(vc * (1.0 - clamp(c, 0.0, 1.0) * 0.45 * dot(vd, vd)), 0.0, 1.0);
+        } else col = vibranceFilter(uv, a, b, c);
+    }
     else if (mode == 5) col = filmicClarity(uv, gRes, a, b, c, d);
     else if (mode == 6) col = deband(uv, gRes, a, gl_FragCoord.xy);
     else if (mode == 7) col = colorGrade(col, a, b, c, d);
     else if (mode == 8) col = hdr10(uv, gRes, a, b, c, d, int(pc.q.z + 0.5));
+
+    // Secondary post-pass (3 = CAS Sharpen) after color/HDR pass (skip in HDR10 PQ mode to avoid ringing)
+    if (sec == 3 && mode != 2 && !(mode == 8 && pc.q.z > 0.5)) col = postCas(col, sp, 0.50);
     o = vec4(mode == 8 && pc.q.z > 1.5 ? max(col, vec3(0.0)) : clamp(col, 0.0, 1.0), 1.0);
 }
