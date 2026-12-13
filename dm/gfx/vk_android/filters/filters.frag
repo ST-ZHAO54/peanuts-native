@@ -7,8 +7,9 @@
 // and its ColorEffect / DebandEffect shaders, adapted to this pass (a push-constant block, picture-local uv, a clamped sampler). CAS's core is AMD FidelityFX CAS,
 // Copyright (c) 2017-2019 Advanced Micro Devices, Inc., SPDX-License-Identifier: MIT. See android/NOTICE.md.
 //
-// p: mode (0 Off, 1 FXAA, 2 CAS, 3 Fake HDR, 4 Toon, 5 NTSC, 6 Deband, 7 Color, 8 HDR10), a, b, c; q: d, frame counter (NTSC), swap_hdr (0 SDR, 1 PQ, 2 scRGB);
-// dest: the picture's rectangle in the swapchain. Mode parameters: CAS sharpness a; Fake HDR strength a, glow b, shadow lift c, saturation d; Deband strength a;
+// p: mode (0 Off, 1 FXAA 3.11, 2 CAS, 3 Fake HDR, 4 Vibrance, 5 Filmic Clarity, 6 Deband, 7 Color, 8 HDR10), a, b, c; q: d, frame counter, swap_hdr (0 SDR, 1 PQ, 2 scRGB);
+// dest: the picture's rectangle in the swapchain. Mode parameters: CAS sharpness a; Fake HDR strength a, glow b, shadow lift c, saturation d;
+// Vibrance vibrance a, warmth b, vignette c; Filmic Clarity clarity a, filmic b, exposure c, saturation d; Deband strength a;
 // Color brightness a, contrast b, gamma c, saturation d; HDR10 peak nits a, paper white nits b, highlight boost c, saturation d.
 layout(set = 0, binding = 0) uniform sampler2D tex;
 layout(push_constant) uniform P { vec4 p; vec4 q; vec4 dest; } pc;
@@ -34,27 +35,84 @@ vec3 px(ivec2 p) {
     return texelFetch(tex, ivec2(pc.dest.xy) + p, 0).rgb;
 }
 
-// Bannerlator's fxaa.frag (ported from its OpenGL FXAAEffect)
+// FXAA 3.11 Quality (single-pass edge search with subpixel aliasing limit so UI/text stays sharp)
 vec3 fxaa(vec2 uv, vec2 res) {
     vec2 inv = 1.0 / res;
-    vec3 rgbNW = src(uv + vec2(-1.0, -1.0) * inv);
-    vec3 rgbNE = src(uv + vec2( 1.0, -1.0) * inv);
-    vec3 rgbSW = src(uv + vec2(-1.0,  1.0) * inv);
-    vec3 rgbSE = src(uv + vec2( 1.0,  1.0) * inv);
     vec3 rgbM  = src(uv);
-    float lNW = dot(rgbNW, LUMA), lNE = dot(rgbNE, LUMA), lSW = dot(rgbSW, LUMA), lSE = dot(rgbSE, LUMA), lM = dot(rgbM, LUMA);
-    float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
-    float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
-    vec2 dir;
-    dir.x = -((lNW + lNE) - (lSW + lSE));
-    dir.y =  ((lNW + lSW) - (lNE + lSE));
-    float reduce = max((lNW + lNE + lSW + lSE) * 0.25 * (1.0 / 8.0), 1.0 / 128.0);
-    float minDir = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
-    dir = clamp(dir * minDir, vec2(-8.0), vec2(8.0)) * inv;
-    vec3 A = 0.5 * (src(uv + dir * (1.0 / 3.0 - 0.5)) + src(uv + dir * (2.0 / 3.0 - 0.5)));
-    vec3 B = 0.5 * A + 0.25 * (src(uv + dir * -0.5) + src(uv + dir * 0.5));
-    float lB = dot(B, LUMA);
-    return (lB < lMin || lB > lMax) ? A : B;
+    vec3 rgbN  = src(uv + vec2( 0.0, -1.0) * inv);
+    vec3 rgbS  = src(uv + vec2( 0.0,  1.0) * inv);
+    vec3 rgbW  = src(uv + vec2(-1.0,  0.0) * inv);
+    vec3 rgbE  = src(uv + vec2( 1.0,  0.0) * inv);
+    float lumaM = dot(rgbM, LUMA);
+    float lumaN = dot(rgbN, LUMA), lumaS = dot(rgbS, LUMA), lumaW = dot(rgbW, LUMA), lumaE = dot(rgbE, LUMA);
+    float rangeMin = min(lumaM, min(min(lumaN, lumaS), min(lumaW, lumaE)));
+    float rangeMax = max(lumaM, max(max(lumaN, lumaS), max(lumaW, lumaE)));
+    float range = rangeMax - rangeMin;
+    if (range < max(0.0312, rangeMax * 0.125)) return rgbM;
+
+    float lumaNW = dot(src(uv + vec2(-1.0, -1.0) * inv), LUMA);
+    float lumaNE = dot(src(uv + vec2( 1.0, -1.0) * inv), LUMA);
+    float lumaSW = dot(src(uv + vec2(-1.0,  1.0) * inv), LUMA);
+    float lumaSE = dot(src(uv + vec2( 1.0,  1.0) * inv), LUMA);
+
+    float lumaNS = lumaN + lumaS, lumaWE = lumaW + lumaE;
+    float subpixRcpRange = 1.0 / range;
+    float subpixNSWE = lumaNS + lumaWE;
+    float edgeHorz1 = (-2.0 * lumaM) + lumaNS;
+    float edgeVert1 = (-2.0 * lumaM) + lumaWE;
+    float lumaNESE = lumaNE + lumaSE, lumaNWNE = lumaNW + lumaNE;
+    float edgeHorz2 = (-2.0 * lumaE) + lumaNESE;
+    float edgeVert2 = (-2.0 * lumaN) + lumaNWNE;
+    float lumaNWSW = lumaNW + lumaSW, lumaSWSE = lumaSW + lumaSE;
+    float edgeHorz4 = (abs(edgeHorz1) * 2.0) + abs(edgeHorz2);
+    float edgeVert4 = (abs(edgeVert1) * 2.0) + abs(edgeVert2);
+    float edgeHorz3 = (-2.0 * lumaW) + lumaNWSW;
+    float edgeVert3 = (-2.0 * lumaS) + lumaSWSE;
+    float edgeHorz = abs(edgeHorz3) + edgeHorz4;
+    float edgeVert = abs(edgeVert3) + edgeVert4;
+
+    bool horzSpan = edgeHorz >= edgeVert;
+    float lengthSign = horzSpan ? inv.y : inv.x;
+    if (!horzSpan) { lumaN = lumaW; lumaS = lumaE; }
+    float gradientN = abs(lumaN - lumaM), gradientS = abs(lumaS - lumaM);
+    float lumaNN = lumaN + lumaM, lumaSS = lumaS + lumaM;
+    bool pairN = gradientN >= gradientS;
+    float gradient = max(gradientN, gradientS);
+    if (pairN) lengthSign = -lengthSign;
+    float subpixC = clamp(abs((subpixNSWE * 2.0 + lumaNWSW + lumaNESE) * (1.0 / 12.0) - lumaM) * subpixRcpRange, 0.0, 1.0);
+    float subpixF = (-2.0 * subpixC + 3.0) * subpixC * subpixC;
+    float subpixOffset = subpixF * subpixF * 0.50;
+
+    vec2 posB = uv;
+    if (!horzSpan) posB.x += lengthSign * 0.5;
+    if (horzSpan)  posB.y += lengthSign * 0.5;
+    vec2 offNP = horzSpan ? vec2(inv.x, 0.0) : vec2(0.0, inv.y);
+    float lumaEndN = lumaNN * 0.5, lumaEndP = lumaNN * 0.5;
+    if (!pairN) lumaNN = lumaSS;
+    float gradientScaled = gradient * 0.25;
+    float lumaMM = lumaM - lumaNN * 0.5;
+    bool lumaMLTZero = lumaMM < 0.0;
+    vec2 posN = posB - offNP, posP = posB + offNP;
+    bool doneN = false, doneP = false;
+    const float steps[4] = float[4](1.0, 1.5, 2.0, 4.0);
+    for (int i = 0; i < 4; i++) {
+        if (!doneN) lumaEndN = dot(src(posN), LUMA) - lumaNN * 0.5;
+        if (!doneP) lumaEndP = dot(src(posP), LUMA) - lumaNN * 0.5;
+        doneN = abs(lumaEndN) >= gradientScaled;
+        doneP = abs(lumaEndP) >= gradientScaled;
+        if (doneN && doneP) break;
+        if (!doneN) posN -= offNP * steps[i];
+        if (!doneP) posP += offNP * steps[i];
+    }
+    float dstN = horzSpan ? (uv.x - posN.x) : (uv.y - posN.y);
+    float dstP = horzSpan ? (posP.x - uv.x) : (posP.y - uv.y);
+    bool goodSpan = ((dstN < dstP ? lumaEndN : lumaEndP) < 0.0) != lumaMLTZero;
+    float pixelOffset = (-min(dstN, dstP) / max(dstP + dstN, 1e-5)) + 0.5;
+    float finalOffset = max(goodSpan ? pixelOffset : 0.0, subpixOffset);
+    vec2 finalUv = uv;
+    if (!horzSpan) finalUv.x += finalOffset * lengthSign;
+    if (horzSpan)  finalUv.y += finalOffset * lengthSign;
+    return src(finalUv);
 }
 
 // Bannerlator's cas_ffx.frag (AMD FidelityFX CAS, sharpen-only; its 5-tap circle)
@@ -146,41 +204,65 @@ vec3 hdr10(vec3 sdr, float peakNits, float paperWhite, float boost, float sat, i
     return linearToSrgb(norm / (1.0 + norm * 0.25));
 }
 
-// Bannerlator's toon.frag (edge outline)
-vec3 toon(vec2 uv, vec2 res) {
-    const float edgeThreshold = 0.2;
-    vec2 off = vec2(1.0) / res;
-    vec3 center = src(uv), left = src(uv - vec2(off.x, 0.0)), right = src(uv + vec2(off.x, 0.0));
-    vec3 up = src(uv - vec2(0.0, off.y)), down = src(uv + vec2(0.0, off.y));
-    float dh = length(right - left), dv = length(up - down);
-    float edge = step(edgeThreshold, dh + dv);
-    return mix(center, vec3(0.0), edge);
+// Smart Vibrance + Color Temperature + Subtle Vignette (protects already-saturated colors & skin tones)
+vec3 vibranceFilter(vec2 uv, float vib, float warmth, float vig) {
+    vec3 c = src(uv);
+    // Temperature: warmth > 0 warms (amber), < 0 cools (blue)
+    float w = clamp(warmth, -1.0, 1.0) * 0.14;
+    c = clamp(vec3(c.r * (1.0 + w), c.g * (1.0 + w * 0.2), c.b * (1.0 - w)), 0.0, 1.0);
+    float mx = max(c.r, max(c.g, c.b));
+    float mn = min(c.r, min(c.g, c.b));
+    float sat = mx - mn;
+    float luma = dot(c, REC709);
+    float amount = clamp(vib, -1.0, 1.5) * (1.0 - sat);
+    c = mix(vec3(luma), c, 1.0 + amount);
+    // Soft vignette
+    vec2 d = uv * 2.0 - 1.0;
+    float v = 1.0 - clamp(vig, 0.0, 1.0) * 0.45 * dot(d, d);
+    return clamp(c * v, 0.0, 1.0);
 }
 
-// Bannerlator's ntsc.frag (YIQ chroma, scanlines, barrel warp)
-vec3 ntsc(vec2 uv, vec2 res, float frame) {
-    vec2 w = uv * 2.0 - 1.0;
-    w += w * dot(w, w) * 0.01;
-    w = w * 0.5 + 0.5;
-    vec3 col = src(w);
-    vec3 y = col * YIQ;
-    float phase = 3.14159265 * (mod(w.y * res.y, 2.0) + frame);
-    y.y *= cos(phase * 0.5);
-    y.z *= sin(phase * 0.5);
-    vec3 final;
-    final.r = src(w + vec2(0.005, 0.0)).r;
-    final.g = src(w + vec2(0.0, 0.002)).g;
-    final.b = src(w - vec2(0.005, 0.0)).b;
-    float scan = abs(sin(w.y * res.y * 2.0)) * 0.35;
-    vec3 scanColor = col * (1.0 - scan * 0.5);
-    return mix(final, scanColor, 0.7);
+// ACES Filmic Tone + Local Micro-Contrast (Clarity)
+vec3 filmicClarity(vec2 uv, vec2 res, float clarity, float filmic, float exposure, float sat) {
+    vec2 p = 1.0 / res;
+    vec3 c = src(uv);
+    // Local micro-contrast (high-pass detail enhancement without haloing)
+    vec3 blur = (src(uv + vec2(-1.5, -1.5) * p) + src(uv + vec2(1.5, -1.5) * p)
+               + src(uv + vec2(-1.5,  1.5) * p) + src(uv + vec2(1.5,  1.5) * p)
+               + src(uv + vec2( 0.0, -2.5) * p) + src(uv + vec2(0.0,  2.5) * p)
+               + src(uv + vec2(-2.5,  0.0) * p) + src(uv + vec2(2.5,  0.0) * p)) * 0.125;
+    vec3 detail = c - blur;
+    c = clamp(c + detail * clamp(clarity, 0.0, 1.5) * 0.9, 0.0, 1.0);
+    // Exposure & ACES-like filmic S-curve
+    c *= exp2(clamp(exposure, -1.0, 1.0));
+    vec3 lin = pow(clamp(c, 0.0, 1.0), vec3(2.2));
+    vec3 aces = (lin * (2.51 * lin + 0.03)) / (lin * (2.43 * lin + 0.59) + 0.14);
+    vec3 mapped = pow(clamp(aces, 0.0, 1.0), vec3(1.0 / 2.2));
+    c = mix(clamp(c, 0.0, 1.0), mapped, clamp(filmic, 0.0, 1.0));
+    vec3 grey = vec3(dot(c, REC709));
+    return clamp(mix(grey, c, clamp(sat, 0.0, 2.0)), 0.0, 1.0);
 }
 
-// Bannerlator's DebandEffect (interleaved gradient noise, triangular PDF)
-vec3 deband(vec3 c, float strength, vec2 frag) {
-    float n1 = ign(frag);
-    float n2 = ign(frag + vec2(11.0, 17.0));
-    return c + vec3(((n1 + n2) - 1.0) * (clamp(strength, 0.0, 1.0) / 255.0));
+// True multi-tap Deband: smooths 8-bit gradient banding while preserving edges, then applies subtle IGN dither
+vec3 deband(vec2 uv, vec2 res, float strength, vec2 frag) {
+    vec3 c = src(uv);
+    float s = clamp(strength, 0.0, 1.0);
+    if (s <= 0.001) return c;
+    float radius = mix(4.0, 14.0, s);
+    float thr = mix(0.006, 0.028, s);
+    vec2 p = 1.0 / res;
+    float n = ign(frag);
+    float ang = n * 6.2831853;
+    vec2 dir1 = vec2(cos(ang), sin(ang)) * radius * p;
+    vec2 dir2 = vec2(-dir1.y, dir1.x);
+    vec3 s1 = src(uv + dir1), s2 = src(uv - dir1), s3 = src(uv + dir2), s4 = src(uv - dir2);
+    vec3 avg = (s1 + s2 + s3 + s4) * 0.25;
+    vec3 diff = abs(c - avg);
+    vec3 maxDiff = max(max(abs(c - s1), abs(c - s2)), max(abs(c - s3), abs(c - s4)));
+    float isFlat = step(max(maxDiff.r, max(maxDiff.g, maxDiff.b)), thr) * step(max(diff.r, max(diff.g, diff.b)), thr * 0.6);
+    vec3 smoothed = mix(c, avg, isFlat * 0.85);
+    float n1 = ign(frag), n2 = ign(frag + vec2(11.0, 17.0));
+    return clamp(smoothed + vec3(((n1 + n2) - 1.0) * (s * 0.75 / 255.0)), 0.0, 1.0);
 }
 
 // Bannerlator's ColorEffect (brightness, contrast, saturation, gamma)
@@ -203,9 +285,9 @@ void main() {
     if (mode == 1) col = fxaa(uv, gRes);
     else if (mode == 2) col = cas(sp, a);
     else if (mode == 3) col = hdr(uv, gRes, a, b, c, d);
-    else if (mode == 4) col = toon(uv, gRes);
-    else if (mode == 5) col = ntsc(uv, gRes, mod(pc.q.y, 4.0));
-    else if (mode == 6) col = deband(col, a, gl_FragCoord.xy);
+    else if (mode == 4) col = vibranceFilter(uv, a, b, c);
+    else if (mode == 5) col = filmicClarity(uv, gRes, a, b, c, d);
+    else if (mode == 6) col = deband(uv, gRes, a, gl_FragCoord.xy);
     else if (mode == 7) col = colorGrade(col, a, b, c, d);
     else if (mode == 8) col = hdr10(col, a, b, c, d, int(pc.q.z + 0.5));
     o = vec4(mode == 8 && pc.q.z > 1.5 ? max(col, vec3(0.0)) : clamp(col, 0.0, 1.0), 1.0);

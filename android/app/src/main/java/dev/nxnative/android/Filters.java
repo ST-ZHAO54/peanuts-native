@@ -24,15 +24,20 @@ final class Filters {
     static final String CAS_KEY = "filter_cas", DEBAND_KEY = "filter_deband", COLOR_BRI_KEY = "filter_color_brightness",
             COLOR_CON_KEY = "filter_color_contrast", COLOR_GAMMA_KEY = "filter_color_gamma", COLOR_SAT_KEY = "filter_color_saturation",
             HDR_STR_KEY = "filter_hdr_strength", HDR_GLOW_KEY = "filter_hdr_glow", HDR_SHADOW_KEY = "filter_hdr_shadow", HDR_SAT_KEY = "filter_hdr_sat",
+            VIB_AMT_KEY = "filter_vib_amount", VIB_WARM_KEY = "filter_vib_warmth", VIB_VIG_KEY = "filter_vib_vignette",
+            FILMIC_CLARITY_KEY = "filter_filmic_clarity", FILMIC_CURVE_KEY = "filter_filmic_curve", FILMIC_EXP_KEY = "filter_filmic_exp", FILMIC_SAT_KEY = "filter_filmic_sat",
             HDR10_PEAK_KEY = "filter_hdr10_peak", HDR10_PAPER_KEY = "filter_hdr10_paper", HDR10_BOOST_KEY = "filter_hdr10_boost", HDR10_SAT_KEY = "filter_hdr10_sat";
-    static final String[] MODES = {"Off", "FXAA", "CAS", "Fake HDR", "Toon", "NTSC", "Deband", "Color", "HDR10 (True HDR)"};
-    static final int OFF = 0, FXAA = 1, CAS = 2, HDR = 3, TOON = 4, NTSC = 5, DEBAND = 6, COLOR = 7, HDR10 = 8;
+    static final String[] MODES = {"Off", "FXAA 3.11", "CAS", "Fake HDR", "Vibrance", "Filmic Clarity", "Deband", "Color", "HDR10 (True HDR)"};
+    static final int OFF = 0, FXAA = 1, CAS = 2, HDR = 3, VIBRANCE = 4, FILMIC = 5, DEBAND = 6, COLOR = 7, HDR10 = 8;
     static final String[] VALUE_KEYS = {CAS_KEY, DEBAND_KEY, COLOR_BRI_KEY, COLOR_CON_KEY, COLOR_GAMMA_KEY, COLOR_SAT_KEY,
-            HDR_STR_KEY, HDR_GLOW_KEY, HDR_SHADOW_KEY, HDR_SAT_KEY, HDR10_PEAK_KEY, HDR10_PAPER_KEY, HDR10_BOOST_KEY, HDR10_SAT_KEY};
+            HDR_STR_KEY, HDR_GLOW_KEY, HDR_SHADOW_KEY, HDR_SAT_KEY,
+            VIB_AMT_KEY, VIB_WARM_KEY, VIB_VIG_KEY,
+            FILMIC_CLARITY_KEY, FILMIC_CURVE_KEY, FILMIC_EXP_KEY, FILMIC_SAT_KEY,
+            HDR10_PEAK_KEY, HDR10_PAPER_KEY, HDR10_BOOST_KEY, HDR10_SAT_KEY};
     static final String[] CAS_NAMES = names(0, 5, "%"), DEBAND_NAMES = names(0, 5, "%"), BRI_NAMES = names(-100, 10, ""),
             CON_NAMES = names(-100, 10, ""), GAMMA_NAMES = names(50, 10, "%"), SAT_NAMES = names(0, 10, "%"),
             HDR10_PEAK_NAMES = names(400, 100, " nits"), HDR10_PAPER_NAMES = names(100, 20, " nits");
-    private static final String NOTE = "Screen filters: FXAA, CAS, Fake HDR (SDR), Toon, NTSC, Deband, Color, and HDR10 (True HDR output when supported by display/driver, else SDR fallback).";
+    private static final String NOTE = "Screen filters: FXAA 3.11, CAS, Fake HDR (SDR), Vibrance, Filmic Clarity, Deband, Color, and HDR10 (True HDR when supported, else SDR fallback).";
 
     static int mode(Context c, String id) {
         int m = Prefs.of(c).getInt(Prefs.gameKey(MODE_KEY, id), OFF);
@@ -53,7 +58,11 @@ final class Filters {
         else if (key.equals(HDR_STR_KEY)) def = 50;
         else if (key.equals(HDR_GLOW_KEY)) def = 40;
         else if (key.equals(HDR_SHADOW_KEY)) def = 25;
-        else if (key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY)) def = 110;
+        else if (key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY) || key.equals(FILMIC_SAT_KEY)) def = 110;
+        else if (key.equals(VIB_AMT_KEY)) def = 30;
+        else if (key.equals(VIB_VIG_KEY)) def = 15;
+        else if (key.equals(FILMIC_CLARITY_KEY)) def = 45;
+        else if (key.equals(FILMIC_CURVE_KEY)) def = 60;
         else if (key.equals(HDR10_PEAK_KEY)) def = 1000;
         else if (key.equals(HDR10_PAPER_KEY)) def = 200;
         else if (key.equals(HDR10_BOOST_KEY)) def = 120;
@@ -68,11 +77,11 @@ final class Filters {
     /** The row's value: "Off", or the chosen filter and its main value */
     static String summary(Context c, String id) {
         switch (mode(c, id)) {
-        case FXAA: return "FXAA";
+        case FXAA: return "FXAA 3.11";
         case CAS: return "CAS " + get(c, id, CAS_KEY) + "%";
         case HDR: return "Fake HDR " + get(c, id, HDR_STR_KEY) + "%";
-        case TOON: return "Toon";
-        case NTSC: return "NTSC";
+        case VIBRANCE: return "Vibrance " + get(c, id, VIB_AMT_KEY);
+        case FILMIC: return "Filmic Clarity";
         case DEBAND: return "Deband " + get(c, id, DEBAND_KEY) + "%";
         case COLOR: return "Color grade";
         case HDR10: return "HDR10 · " + get(c, id, HDR10_PEAK_KEY) + " nits";
@@ -87,8 +96,10 @@ final class Filters {
         case CAS: return FilterValues.line(2, get(c, id, CAS_KEY) / 100f, 0, 0, 0);
         case HDR: return FilterValues.line(3, get(c, id, HDR_STR_KEY) / 100f, get(c, id, HDR_GLOW_KEY) / 100f,
                                            get(c, id, HDR_SHADOW_KEY) / 100f, get(c, id, HDR_SAT_KEY) / 100f);
-        case TOON: return FilterValues.line(4, 0, 0, 0, 0);
-        case NTSC: return FilterValues.line(5, 0, 0, 0, 0);
+        case VIBRANCE: return FilterValues.line(4, get(c, id, VIB_AMT_KEY) / 100f, get(c, id, VIB_WARM_KEY) / 100f,
+                                                get(c, id, VIB_VIG_KEY) / 100f, 0);
+        case FILMIC: return FilterValues.line(5, get(c, id, FILMIC_CLARITY_KEY) / 100f, get(c, id, FILMIC_CURVE_KEY) / 100f,
+                                              get(c, id, FILMIC_EXP_KEY) / 100f, get(c, id, FILMIC_SAT_KEY) / 100f);
         case DEBAND: return FilterValues.line(6, get(c, id, DEBAND_KEY) / 100f, 0, 0, 0);
         case COLOR: return FilterValues.line(7, get(c, id, COLOR_BRI_KEY) / 100f, get(c, id, COLOR_CON_KEY) / 100f,
                                              get(c, id, COLOR_GAMMA_KEY) / 100f, get(c, id, COLOR_SAT_KEY) / 100f);
@@ -197,6 +208,15 @@ final class Filters {
         addSlider(c, fhdr, "Glow", CAS_NAMES, FilterValues.casIndex(st.value(HDR_GLOW_KEY)), "Off", "High", i -> st.value(HDR_GLOW_KEY, FilterValues.casAt(i)));
         addSlider(c, fhdr, "Shadow lift", CAS_NAMES, FilterValues.casIndex(st.value(HDR_SHADOW_KEY)), "Deep", "Lifted", i -> st.value(HDR_SHADOW_KEY, FilterValues.casAt(i)));
         addSlider(c, fhdr, "Saturation", SAT_NAMES, FilterValues.saturationIndex(st.value(HDR_SAT_KEY)), "Grey", "Vivid", i -> st.value(HDR_SAT_KEY, FilterValues.saturationAt(i)));
+        LinearLayout vib = new LinearLayout(c); vib.setOrientation(LinearLayout.VERTICAL); box.addView(vib);
+        addSlider(c, vib, "Vibrance", BRI_NAMES, FilterValues.brightnessIndex(st.value(VIB_AMT_KEY)), "Muted", "Vivid", i -> st.value(VIB_AMT_KEY, FilterValues.brightnessAt(i)));
+        addSlider(c, vib, "Temperature", BRI_NAMES, FilterValues.brightnessIndex(st.value(VIB_WARM_KEY)), "Cool", "Warm", i -> st.value(VIB_WARM_KEY, FilterValues.brightnessAt(i)));
+        addSlider(c, vib, "Vignette", CAS_NAMES, FilterValues.casIndex(st.value(VIB_VIG_KEY)), "Off", "Strong", i -> st.value(VIB_VIG_KEY, FilterValues.casAt(i)));
+        LinearLayout filmic = new LinearLayout(c); filmic.setOrientation(LinearLayout.VERTICAL); box.addView(filmic);
+        addSlider(c, filmic, "Clarity", CAS_NAMES, FilterValues.casIndex(st.value(FILMIC_CLARITY_KEY)), "Soft", "Crisp", i -> st.value(FILMIC_CLARITY_KEY, FilterValues.casAt(i)));
+        addSlider(c, filmic, "Filmic tone", CAS_NAMES, FilterValues.casIndex(st.value(FILMIC_CURVE_KEY)), "Linear", "Filmic", i -> st.value(FILMIC_CURVE_KEY, FilterValues.casAt(i)));
+        addSlider(c, filmic, "Exposure", BRI_NAMES, FilterValues.brightnessIndex(st.value(FILMIC_EXP_KEY)), "Dark", "Bright", i -> st.value(FILMIC_EXP_KEY, FilterValues.brightnessAt(i)));
+        addSlider(c, filmic, "Saturation", SAT_NAMES, FilterValues.saturationIndex(st.value(FILMIC_SAT_KEY)), "Grey", "Vivid", i -> st.value(FILMIC_SAT_KEY, FilterValues.saturationAt(i)));
         LinearLayout hdr10 = new LinearLayout(c); hdr10.setOrientation(LinearLayout.VERTICAL); box.addView(hdr10);
         addSlider(c, hdr10, "Peak brightness", HDR10_PEAK_NAMES, FilterValues.hdr10PeakIndex(st.value(HDR10_PEAK_KEY)), "400", "2400", i -> st.value(HDR10_PEAK_KEY, FilterValues.hdr10PeakAt(i)));
         addSlider(c, hdr10, "Paper white", HDR10_PAPER_NAMES, FilterValues.hdr10PaperIndex(st.value(HDR10_PAPER_KEY)), "100", "500", i -> st.value(HDR10_PAPER_KEY, FilterValues.hdr10PaperAt(i)));
@@ -209,6 +229,8 @@ final class Filters {
             deb.setVisibility(m == DEBAND ? android.view.View.VISIBLE : android.view.View.GONE);
             col.setVisibility(m == COLOR ? android.view.View.VISIBLE : android.view.View.GONE);
             fhdr.setVisibility(m == HDR ? android.view.View.VISIBLE : android.view.View.GONE);
+            vib.setVisibility(m == VIBRANCE ? android.view.View.VISIBLE : android.view.View.GONE);
+            filmic.setVisibility(m == FILMIC ? android.view.View.VISIBLE : android.view.View.GONE);
             hdr10.setVisibility(m == HDR10 ? android.view.View.VISIBLE : android.view.View.GONE);
         };
         g.setOnCheckedChangeListener((gr, id) -> { if (id >= 3500 && id < 3500 + MODES.length) { st.mode(id - 3500); sync.run(); } });
@@ -234,9 +256,9 @@ final class Filters {
     }
 
     private static int clampKey(String key, int v) {
-        if (key.equals(COLOR_BRI_KEY) || key.equals(COLOR_CON_KEY)) return clamp(v, -100, 100);
+        if (key.equals(COLOR_BRI_KEY) || key.equals(COLOR_CON_KEY) || key.equals(VIB_AMT_KEY) || key.equals(VIB_WARM_KEY) || key.equals(FILMIC_EXP_KEY)) return clamp(v, -100, 100);
         if (key.equals(COLOR_GAMMA_KEY) || key.equals(HDR10_BOOST_KEY)) return clamp(v, 50, 250);
-        if (key.equals(COLOR_SAT_KEY) || key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY)) return clamp(v, 0, 200);
+        if (key.equals(COLOR_SAT_KEY) || key.equals(HDR_SAT_KEY) || key.equals(FILMIC_SAT_KEY) || key.equals(HDR10_SAT_KEY)) return clamp(v, 0, 200);
         if (key.equals(HDR10_PEAK_KEY)) return clamp(v, 400, 2400);
         if (key.equals(HDR10_PAPER_KEY)) return clamp(v, 100, 500);
         return clamp(v, 0, 100);
