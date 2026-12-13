@@ -537,7 +537,7 @@ static int crt_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, i
 // DM_VK_PRESENT_SGSR=1 (live; the launcher's Upscaler "SGSR 1") replaces the blit, the rotated copy or FSR when the picture is scaled up: one full-screen pass (a bilinear
 // sample, and on edges four gathers), its own sharpening, no intermediate image. Below the CRT look, above FSR. Qualcomm's shader is BSD-3-Clause (the notice in the source)
 static struct { int state; VkFormat fmt; VkPipeline pipe; VkPipelineLayout lay; VkDescriptorSetLayout dsl; VkDescriptorPool pool; VkDescriptorSet set[NFRAME]; VkSampler samp; } g_sgp;
-static int sgsr_wanted(void) { return VKA_ENV("DM_VK_PRESENT_SGSR", 0) != 0; }
+static int sgsr_wanted(void) { return VKA_ENV("DM_VK_PRESENT_SGSR", 0); }   // 1=SGSR1, 2=NVIDIA NIS, 3=Anime4K, 4=Lanczos2+CAS
 // The layout, sets and sampler once, the pipeline per swapchain format: 1 = ready. A failure is logged once and leaves the present's own scaling
 static int sgsr_ready(VkFormat fmt) {
     if (g_sgp.state > 0 && g_sgp.fmt == fmt) return 1;
@@ -582,7 +582,10 @@ static int sgsr_copy(VkCommandBuffer cb, unsigned k, uint32_t idx, vka_img *im, 
     if (vka_present_origin_ll()) { uv[1] = (cy + ch) / th; uv[3] = -uv[3]; }   // lower-left origin: the window texture is stored bottom-up (PEANUTS: vka_present_origin_ll)
     uint32_t pc[20];
     memcpy(&pc[0], m, sizeof m);
-    float f[14] = {(float)dw, (float)dh, uv[0], uv[1], uv[2], uv[3], 1.0f / tw, 1.0f / th, tw, th, 0, 0, 0, 0};
+    float sh = VKA_ENVF("DM_VK_FSR_SHARP", 0.25f);   // stops: -1=off, 1=0.25, 0.5=0.50, 0.25=0.75, 0=1.0
+    float s_norm = sh < 0.0f ? 0.0f : (sh > 1.0f ? 0.25f : (1.0f - sh * 0.75f));
+    int um = sgsr_wanted(); float umode = (float)(um >= 1 && um <= 4 ? um - 1 : 0);
+    float f[14] = {(float)dw, (float)dh, uv[0], uv[1], uv[2], uv[3], 1.0f / tw, 1.0f / th, tw, th, umode, s_norm, 0, 0};
     memcpy(&pc[6], f, sizeof f);
     onepass_draw(cb, idx, g_sgp.pipe, g_sgp.lay, g_sgp.set[k], pc, sizeof pc, &v);
     return 1;

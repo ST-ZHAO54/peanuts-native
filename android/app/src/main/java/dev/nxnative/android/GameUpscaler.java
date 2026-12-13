@@ -23,9 +23,16 @@ final class GameUpscaler {
 
     /** The choices in the order shown, and each one's DM_VK_NDSR value (3 nearest-neighbour blit, 1 bilinear blit, 2 FSR 1, 0 the game's network, 4 Qualcomm's SGSR 1).
      *  New choices go at the end: the stored choice is an index into this list */
-    static final String[] MODES = {"Nearest neighbor (fastest, blocky)", "Bilinear (fastest, softest)", "FSR 1 (sharp, fast; too bright on Qualcomm's driver in some games)", "Native (sharpest, slowest)", "SGSR 1 (sharp, fast, one pass)"};
-    static final int[] NDSR = {3, 1, 2, 0, 4};
-    static final int MODE_DEFAULT = 4;   // SGSR 1 (FSR 1 is too bright on Qualcomm's driver in Ocarina of Time: open, peanuts-docs/reference/shaders.md)
+    static final String[] MODES = {
+            "Anime4K (cartoon & cel-shaded)",
+            "Lanczos2 + CAS (clean, text-friendly)",
+            "FSR 1 (sharp, fast; may over-brighten on Adreno)",
+            "NVIDIA NIS (balanced, no Adreno brightness bug)",
+            "SGSR 1 (default, fastest, tunable sharpness)"
+    };
+    static final int[] NDSR = {1, 1, 2, 1, 4};
+    static final int[] PRESENT_SGSR = {3, 4, 0, 2, 1};
+    static final int MODE_DEFAULT = 4;   // SGSR 1
     static final int MODE_FSR = 2;
     /** RCAS sharpness in stops (0 the strongest, each stop halves it); below 0: no RCAS */
     static final float[] SHARPS = {-1f, 1f, 0.5f, 0.25f, 0f};
@@ -93,7 +100,7 @@ final class GameUpscaler {
         int m = mode(c, titleId); float s = sharp(c, titleId);
         if (Prefs.dlssGame(titleId)) return DlssTune.lines(dlssMode(c, titleId), clarity(c, titleId), dlssSharp(c, titleId), m, s);   // the stand-in's row; the stored choice: the present alone
         return java.util.Arrays.asList("DM_VK_NDSR=" + NDSR[m], "DM_VK_NDSR_SHARP=" + s, "DM_VK_FSR=" + (m == MODE_FSR ? 1 : 0), "DM_VK_FSR_SHARP=" + s,
-                                       "DM_VK_PRESENT_NEAREST=" + (NDSR[m] == 3 ? 1 : 0), "DM_VK_PRESENT_SGSR=" + (NDSR[m] == 4 ? 1 : 0));   // PEANUTS: SGSR 1 at the present too
+                                       "DM_VK_PRESENT_NEAREST=0", "DM_VK_PRESENT_SGSR=" + PRESENT_SGSR[m]);
     }
     static void env(Context c, String titleId, List<String> env) { env.addAll(lines(c, titleId)); }
 
