@@ -96,7 +96,7 @@ void vka_guest_end_wsi(void) {
 
 // ---------- Swapchain ----------
 enum { NFRAME = 3, MAXIMG = 8, PQ = 8, PRING = 512 };
-static ANativeWindow *g_win; static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swap_fmt; static VkExtent2D g_ext;
+static ANativeWindow *g_win; static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swap_fmt; static int g_swap_hdr; static VkExtent2D g_ext;
 static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static uint32_t g_nimg;
 static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int used; } g_fr[NFRAME];
 static VkCommandPool g_ppool; static unsigned g_fi;
@@ -601,10 +601,11 @@ static int filters_values(float p[5]) {
     float m, a, b, c, d;
     if (sscanf(e, "%f,%f,%f,%f,%f", &m, &a, &b, &c, &d) != 5) return 0;
     int mode = (int)(m + 0.5f);
-    if (mode < 1 || mode > 7) return 0;
+    if (mode < 1 || mode > 8) return 0;
     p[0] = (float)mode; p[1] = a; p[2] = b; p[3] = c; p[4] = d;
     return 1;
 }
+static int swap_hdr_wanted(void) { float p[5]; return filters_values(p) && (int)(p[0] + 0.5f) == 8; }
 static int filters_ready(VkFormat fmt) {
     if (g_filters.state > 0 && g_filters.fmt == fmt) return 1;
     if (g_filters.state < 0) return 0;
@@ -679,7 +680,7 @@ static int filters_apply(VkCommandBuffer cb, unsigned k, uint32_t idx, const flo
     case VK_SURFACE_TRANSFORM_ROTATE_180_BIT_KHR: v = (VkViewport){(float)(W - dx - dw), (float)(H - dy - dh), (float)dw, (float)dh, 0, 1}; break;
     default:                                      v = (VkViewport){(float)dx, (float)dy, (float)dw, (float)dh, 0, 1}; break;
     }
-    float pc[12] = {p[0], p[1], p[2], p[3], p[4], (float)(g_fi & 255), 0, 0, v.x, v.y, v.width, v.height};   // p, q (d, frame), dest in the swapchain's own space
+    float pc[12] = {p[0], p[1], p[2], p[3], p[4], (float)(g_fi & 255), (float)g_swap_hdr, 0, v.x, v.y, v.width, v.height};   // p, q (d, frame, hdr), dest in the swapchain's own space
     VkRect2D sc = {{(int32_t)v.x, (int32_t)v.y}, {(uint32_t)v.width, (uint32_t)v.height}};
     VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = g_sview[idx], .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};   // the bars keep their black
@@ -880,7 +881,15 @@ static int swap_create(void) {
     uint32_t nf = 0; vk.vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, NULL);
     VkSurfaceFormatKHR fs[64]; if (nf > 64) nf = 64; vk.vkGetPhysicalDeviceSurfaceFormatsKHR(V.pd, g_surf, &nf, fs);
     VkSurfaceFormatKHR pick = nf ? fs[0] : (VkSurfaceFormatKHR){VK_FORMAT_R8G8B8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR};
-    for (int pass = 0; pass < 2; pass++) for (uint32_t i = 0; i < nf; i++)
+    int hdr = 0;
+    if (swap_hdr_wanted()) {
+        for (uint32_t i = 0; i < nf; i++)
+            if (fs[i].format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 && fs[i].colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT) { pick = fs[i]; hdr = 1; break; }
+        if (!hdr) for (uint32_t i = 0; i < nf; i++)
+            if (fs[i].format == VK_FORMAT_R16G16B16A16_SFLOAT && fs[i].colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT) { pick = fs[i]; hdr = 2; break; }
+        if (!hdr) VLOG("present: HDR10 swapchain not exposed by surface/driver; falling back to SDR");
+    }
+    if (!hdr) for (int pass = 0; pass < 2; pass++) for (uint32_t i = 0; i < nf; i++)
         if (fs[i].format == (pass ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_R8G8B8A8_UNORM) && fs[i].colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { pick = fs[i]; pass = 2; break; }
     int rot = caps.currentTransform & (VK_SURFACE_TRANSFORM_ROTATE_90_BIT_KHR | VK_SURFACE_TRANSFORM_ROTATE_270_BIT_KHR);
     VkExtent2D ext = caps.currentExtent;
@@ -912,7 +921,8 @@ static int swap_create(void) {
         g_nimg = 0; vk.vkDestroySwapchainKHR(V.dev, old, NULL); g_swap = VK_NULL_HANDLE;
     }
     if (r) { VRED("vkCreateSwapchainKHR %ux%u format %d: %d", ext.width, ext.height, pick.format, r); return 0; }
-    g_swap = sw; g_swap_fmt = pick.format; g_ext = ext; g_pre = pre; g_sview_fsr = fsr_wanted();
+    g_swap = sw; g_swap_fmt = pick.format; g_swap_hdr = hdr; g_ext = ext; g_pre = pre; g_sview_fsr = fsr_wanted();
+    if (hdr) VLOG("present: HDR swapchain active (format %d, colorSpace %d, mode %d)", pick.format, pick.colorSpace, hdr);
     g_nimg = MAXIMG; vk.vkGetSwapchainImagesKHR(V.dev, sw, &g_nimg, g_simg);
     VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (rot_rotates(pre) || vka_swap_rb()) rot_ready(pick.format);
@@ -1044,6 +1054,7 @@ static VkFormat present_fmt(const pq_item *it, const vka_img *im) {
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
+    { static int hw = -1; int w = swap_hdr_wanted(); if (hw >= 0 && w != hw) { VLOG("DM_VK_FILTERS HDR=%d: new swapchain", w); g_recreate = 1; } hw = w; }
     if (!g_swap || g_recreate) { if (g_swap) { swap_destroy(0); } if (!swap_create()) return 0; }
     vka_img *im = it->src ? vka_tex_ref(it->src) : vka_tex_acquire(it->t.serial);
     if (!im && !it->src && it->pin) im = vka_tex_ref(it->pin);   // PEANUTS(upstream-candidate): it->pin (DM_VK_PRESENT_BY_STORAGE) only when the serial has no image here either

@@ -7,8 +7,9 @@
 // and its ColorEffect / DebandEffect shaders, adapted to this pass (a push-constant block, picture-local uv, a clamped sampler). CAS's core is AMD FidelityFX CAS,
 // Copyright (c) 2017-2019 Advanced Micro Devices, Inc., SPDX-License-Identifier: MIT. See android/NOTICE.md.
 //
-// p: mode (0 Off, 1 FXAA, 2 CAS, 3 Fake HDR, 4 Toon, 5 NTSC, 6 Deband, 7 Color), a, b, c; q: d, the frame counter (NTSC's chroma phase);
-// dest: the picture's rectangle in the swapchain. Mode parameters: CAS sharpness a; Deband strength a; Color brightness a, contrast b, gamma c, saturation d.
+// p: mode (0 Off, 1 FXAA, 2 CAS, 3 Fake HDR, 4 Toon, 5 NTSC, 6 Deband, 7 Color, 8 HDR10), a, b, c; q: d, frame counter (NTSC), swap_hdr (0 SDR, 1 PQ, 2 scRGB);
+// dest: the picture's rectangle in the swapchain. Mode parameters: CAS sharpness a; Fake HDR strength a, glow b, shadow lift c, saturation d; Deband strength a;
+// Color brightness a, contrast b, gamma c, saturation d; HDR10 peak nits a, paper white nits b, highlight boost c, saturation d.
 layout(set = 0, binding = 0) uniform sampler2D tex;
 layout(push_constant) uniform P { vec4 p; vec4 q; vec4 dest; } pc;
 layout(location = 0) out vec4 o;
@@ -70,9 +71,9 @@ vec3 cas(ivec2 sp, float sharpness) {
     return clamp((b * wG + d * wG + f * wG + h * wG + e) * rcpWeight, 0.0, 1.0);
 }
 
-// Bannerlator's hdr.frag (dual-radius bloom and contrast lift)
-vec3 hdr(vec2 uv, vec2 res) {
-    const float HDRPower = 1.30, radius1 = 0.793, radius2 = 0.870;
+// Enhanced Fake HDR (dual-radius local bloom, shadow lift, power contrast with soft highlight roll-off, saturation)
+vec3 hdr(vec2 uv, vec2 res, float strength, float glow, float shadowLift, float sat) {
+    const float radius1 = 0.793, radius2 = 0.870;
     vec2 p = 1.0 / res;
     vec3 color = src(uv);
     vec3 b1 = src(uv + vec2( 1.5, -1.5) * radius1 * p) + src(uv + vec2(-1.5, -1.5) * radius1 * p)
@@ -85,9 +86,64 @@ vec3 hdr(vec2 uv, vec2 res) {
             + src(uv + vec2( 0.0, -2.5) * radius2 * p) + src(uv + vec2( 0.0,  2.5) * radius2 * p)
             + src(uv + vec2(-2.5,  0.0) * radius2 * p) + src(uv + vec2( 2.5,  0.0) * radius2 * p);
     b2 *= 0.010;
-    vec3 hdr = (color + (b2 - b1)) * (radius2 - radius1);
-    vec3 blend = hdr + color;
-    return pow(abs(blend), vec3(abs(HDRPower))) + hdr;
+    float hdrPower = mix(1.0, 1.55, clamp(strength, 0.0, 1.0));
+    vec3 diff = (color + (b2 - b1)) * (radius2 - radius1) * clamp(glow, 0.0, 1.5) * 2.5;
+    vec3 blend = max(color + diff, vec3(0.0));
+    vec3 outc = pow(blend, vec3(hdrPower)) + diff * 0.65;
+    // Lift dark shadows smoothly and apply soft highlight roll-off to avoid harsh clipping
+    float luma = dot(outc, REC709);
+    float lift = clamp(shadowLift, 0.0, 1.0) * 0.12 * exp(-luma * 5.0);
+    outc += vec3(lift);
+    outc = outc / (1.0 + max(outc - 0.85, vec3(0.0)) * 0.35);
+    vec3 grey = vec3(dot(outc, REC709));
+    return mix(grey, outc, clamp(sat, 0.0, 2.0));
+}
+
+// True HDR10 / AutoHDR: inverse tone mapping from SDR (Rec.709) to linear HDR, then Rec.2020 PQ (ST.2084) or scRGB linear
+vec3 srgbToLinear(vec3 c) {
+    bvec3 lo = lessThanEqual(c, vec3(0.04045));
+    return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, lo);
+}
+vec3 linearToSrgb(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    bvec3 lo = lessThanEqual(c, vec3(0.0031308));
+    return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, lo);
+}
+vec3 linearToPQ(vec3 L) {
+    L = clamp(L, 0.0, 1.0);   // L = nits / 10000.0
+    const float m1 = 0.1593017578125;
+    const float m2 = 78.84375;
+    const float c1 = 0.8359375;
+    const float c2 = 18.8515625;
+    const float c3 = 18.6875;
+    vec3 Lm1 = pow(L, vec3(m1));
+    return pow((c1 + c2 * Lm1) / (1.0 + c3 * Lm1), vec3(m2));
+}
+const mat3 REC709_TO_REC2020 = mat3(
+    0.6274040, 0.0690970, 0.0163916,
+    0.3292820, 0.9195400, 0.0880132,
+    0.0433136, 0.0113612, 0.8955950
+);
+vec3 hdr10(vec3 sdr, float peakNits, float paperWhite, float boost, float sat, int swapHdr) {
+    vec3 lin = srgbToLinear(clamp(sdr, 0.0, 1.0));
+    float y = dot(lin, REC709);
+    vec3 satLin = max(mix(vec3(y), lin, clamp(sat, 0.0, 2.0)), vec3(0.0));
+    float peak = clamp(peakNits, 300.0, 2000.0);
+    float pw = clamp(paperWhite, 80.0, 500.0);
+    float pwr = clamp(boost, 0.5, 2.5);
+    // Smooth highlight expansion above mid-tones toward peak brightness
+    float hi = max(y - 0.28, 0.0) / 0.72;
+    float targetNits = pw * y + (peak - pw) * pow(hi, pwr) * smoothstep(0.25, 0.95, y);
+    vec3 linNits = satLin * (targetNits / max(y, 1e-5));
+    if (swapHdr == 1) {
+        vec3 rec2020 = max(REC709_TO_REC2020 * linNits, vec3(0.0));
+        return linearToPQ(rec2020 / 10000.0);
+    } else if (swapHdr == 2) {
+        return linNits / 80.0;   // scRGB: 1.0 = 80 nits
+    }
+    // SDR fallback when driver/surface lacks HDR10: soft-tonemap back to SDR
+    vec3 norm = linNits / max(pw, 1.0);
+    return linearToSrgb(norm / (1.0 + norm * 0.25));
 }
 
 // Bannerlator's toon.frag (edge outline)
@@ -146,10 +202,11 @@ void main() {
     vec3 col = src(uv);
     if (mode == 1) col = fxaa(uv, gRes);
     else if (mode == 2) col = cas(sp, a);
-    else if (mode == 3) col = hdr(uv, gRes);
+    else if (mode == 3) col = hdr(uv, gRes, a, b, c, d);
     else if (mode == 4) col = toon(uv, gRes);
     else if (mode == 5) col = ntsc(uv, gRes, mod(pc.q.y, 4.0));
     else if (mode == 6) col = deband(col, a, gl_FragCoord.xy);
     else if (mode == 7) col = colorGrade(col, a, b, c, d);
-    o = vec4(clamp(col, 0.0, 1.0), 1.0);
+    else if (mode == 8) col = hdr10(col, a, b, c, d, int(pc.q.z + 0.5));
+    o = vec4(mode == 8 && pc.q.z > 1.5 ? max(col, vec3(0.0)) : clamp(col, 0.0, 1.0), 1.0);
 }

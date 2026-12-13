@@ -19,12 +19,17 @@ final class FilterValues {
     static int gammaAt(int i) { return 50 + 10 * clampIndex(i); }
     static int saturationAt(int i) { return 10 * clampIndex(i); }
 
+    static int hdr10PeakAt(int i) { return 400 + 100 * clampIndex(i); }
+    static int hdr10PaperAt(int i) { return 100 + 20 * clampIndex(i); }
+
     static int casIndex(int v) { return clamp(v, 0, 100) / 5; }
     static int debandIndex(int v) { return clamp(v, 0, 100) / 5; }
     static int brightnessIndex(int v) { return (clamp(v, -100, 100) + 100) / 10; }
     static int contrastIndex(int v) { return (clamp(v, -100, 100) + 100) / 10; }
     static int gammaIndex(int v) { return (clamp(v, 50, 250) - 50) / 10; }
     static int saturationIndex(int v) { return clamp(v, 0, 200) / 10; }
+    static int hdr10PeakIndex(int v) { return (clamp(v, 400, 2400) - 400) / 100; }
+    static int hdr10PaperIndex(int v) { return (clamp(v, 100, 500) - 100) / 20; }
 
     static boolean neutral(int mode) { return mode == 0; }
 

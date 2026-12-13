@@ -22,13 +22,17 @@ final class Filters {
 
     static final String MODE_KEY = "filter_mode";
     static final String CAS_KEY = "filter_cas", DEBAND_KEY = "filter_deband", COLOR_BRI_KEY = "filter_color_brightness",
-            COLOR_CON_KEY = "filter_color_contrast", COLOR_GAMMA_KEY = "filter_color_gamma", COLOR_SAT_KEY = "filter_color_saturation";
-    static final String[] MODES = {"Off", "FXAA", "CAS", "Fake HDR", "Toon", "NTSC", "Deband", "Color"};
-    static final int OFF = 0, FXAA = 1, CAS = 2, HDR = 3, TOON = 4, NTSC = 5, DEBAND = 6, COLOR = 7;
-    static final String[] VALUE_KEYS = {CAS_KEY, DEBAND_KEY, COLOR_BRI_KEY, COLOR_CON_KEY, COLOR_GAMMA_KEY, COLOR_SAT_KEY};
+            COLOR_CON_KEY = "filter_color_contrast", COLOR_GAMMA_KEY = "filter_color_gamma", COLOR_SAT_KEY = "filter_color_saturation",
+            HDR_STR_KEY = "filter_hdr_strength", HDR_GLOW_KEY = "filter_hdr_glow", HDR_SHADOW_KEY = "filter_hdr_shadow", HDR_SAT_KEY = "filter_hdr_sat",
+            HDR10_PEAK_KEY = "filter_hdr10_peak", HDR10_PAPER_KEY = "filter_hdr10_paper", HDR10_BOOST_KEY = "filter_hdr10_boost", HDR10_SAT_KEY = "filter_hdr10_sat";
+    static final String[] MODES = {"Off", "FXAA", "CAS", "Fake HDR", "Toon", "NTSC", "Deband", "Color", "HDR10 (True HDR)"};
+    static final int OFF = 0, FXAA = 1, CAS = 2, HDR = 3, TOON = 4, NTSC = 5, DEBAND = 6, COLOR = 7, HDR10 = 8;
+    static final String[] VALUE_KEYS = {CAS_KEY, DEBAND_KEY, COLOR_BRI_KEY, COLOR_CON_KEY, COLOR_GAMMA_KEY, COLOR_SAT_KEY,
+            HDR_STR_KEY, HDR_GLOW_KEY, HDR_SHADOW_KEY, HDR_SAT_KEY, HDR10_PEAK_KEY, HDR10_PAPER_KEY, HDR10_BOOST_KEY, HDR10_SAT_KEY};
     static final String[] CAS_NAMES = names(0, 5, "%"), DEBAND_NAMES = names(0, 5, "%"), BRI_NAMES = names(-100, 10, ""),
-            CON_NAMES = names(-100, 10, ""), GAMMA_NAMES = names(50, 10, "%"), SAT_NAMES = names(0, 10, "%");
-    private static final String NOTE = "Bannerlator's screen filters: FXAA, CAS, Fake HDR, Toon, NTSC, Deband and Color. One at a time; Off costs no pass.";
+            CON_NAMES = names(-100, 10, ""), GAMMA_NAMES = names(50, 10, "%"), SAT_NAMES = names(0, 10, "%"),
+            HDR10_PEAK_NAMES = names(400, 100, " nits"), HDR10_PAPER_NAMES = names(100, 20, " nits");
+    private static final String NOTE = "Screen filters: FXAA, CAS, Fake HDR (SDR), Toon, NTSC, Deband, Color, and HDR10 (True HDR output when supported by display/driver, else SDR fallback).";
 
     static int mode(Context c, String id) {
         int m = Prefs.of(c).getInt(Prefs.gameKey(MODE_KEY, id), OFF);
@@ -44,7 +48,15 @@ final class Filters {
     static String label(int m) { return MODES[m >= 0 && m < MODES.length ? m : OFF]; }
 
     private static int get(Context c, String id, String key) {
-        int def = key.equals(COLOR_GAMMA_KEY) || key.equals(COLOR_SAT_KEY) ? 100 : 0;
+        int def = 0;
+        if (key.equals(COLOR_GAMMA_KEY) || key.equals(COLOR_SAT_KEY)) def = 100;
+        else if (key.equals(HDR_STR_KEY)) def = 50;
+        else if (key.equals(HDR_GLOW_KEY)) def = 40;
+        else if (key.equals(HDR_SHADOW_KEY)) def = 25;
+        else if (key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY)) def = 110;
+        else if (key.equals(HDR10_PEAK_KEY)) def = 1000;
+        else if (key.equals(HDR10_PAPER_KEY)) def = 200;
+        else if (key.equals(HDR10_BOOST_KEY)) def = 120;
         return clampKey(key, Prefs.of(c).getInt(Prefs.gameKey(key, id), def));
     }
 
@@ -58,11 +70,12 @@ final class Filters {
         switch (mode(c, id)) {
         case FXAA: return "FXAA";
         case CAS: return "CAS " + get(c, id, CAS_KEY) + "%";
-        case HDR: return "Fake HDR";
+        case HDR: return "Fake HDR " + get(c, id, HDR_STR_KEY) + "%";
         case TOON: return "Toon";
         case NTSC: return "NTSC";
         case DEBAND: return "Deband " + get(c, id, DEBAND_KEY) + "%";
         case COLOR: return "Color grade";
+        case HDR10: return "HDR10 · " + get(c, id, HDR10_PEAK_KEY) + " nits";
         default: return "Off";
         }
     }
@@ -72,17 +85,28 @@ final class Filters {
         switch (mode(c, id)) {
         case FXAA: return FilterValues.line(1, 0, 0, 0, 0);
         case CAS: return FilterValues.line(2, get(c, id, CAS_KEY) / 100f, 0, 0, 0);
-        case HDR: return FilterValues.line(3, 0, 0, 0, 0);
+        case HDR: return FilterValues.line(3, get(c, id, HDR_STR_KEY) / 100f, get(c, id, HDR_GLOW_KEY) / 100f,
+                                           get(c, id, HDR_SHADOW_KEY) / 100f, get(c, id, HDR_SAT_KEY) / 100f);
         case TOON: return FilterValues.line(4, 0, 0, 0, 0);
         case NTSC: return FilterValues.line(5, 0, 0, 0, 0);
         case DEBAND: return FilterValues.line(6, get(c, id, DEBAND_KEY) / 100f, 0, 0, 0);
         case COLOR: return FilterValues.line(7, get(c, id, COLOR_BRI_KEY) / 100f, get(c, id, COLOR_CON_KEY) / 100f,
                                              get(c, id, COLOR_GAMMA_KEY) / 100f, get(c, id, COLOR_SAT_KEY) / 100f);
+        case HDR10: return FilterValues.line(8, get(c, id, HDR10_PEAK_KEY), get(c, id, HDR10_PAPER_KEY),
+                                             get(c, id, HDR10_BOOST_KEY) / 100f, get(c, id, HDR10_SAT_KEY) / 100f);
         default: return FilterValues.line(0, 0, 0, 0, 0);
         }
     }
 
+    static void applyWindowColorMode(Context c, String id) {
+        if (c instanceof android.app.Activity) {
+            android.view.Window w = ((android.app.Activity) c).getWindow();
+            if (w != null) w.setColorMode(mode(c, id) == HDR10 ? android.content.pm.ActivityInfo.COLOR_MODE_HDR : android.content.pm.ActivityInfo.COLOR_MODE_DEFAULT);
+        }
+    }
+
     private static void push(Context c, String id) {
+        applyWindowColorMode(c, id);
         File ext = c.getExternalFilesDir(null);   // GameActivity's DM_CTL: <app files>/ctl.txt (only the running game reads it)
         if (ext == null) return;
         try (FileWriter w = new FileWriter(new File(ext, "ctl.txt"), true)) {
@@ -168,12 +192,24 @@ final class Filters {
         addSlider(c, col, "Contrast", CON_NAMES, FilterValues.contrastIndex(st.value(COLOR_CON_KEY)), "Soft", "Strong", i -> st.value(COLOR_CON_KEY, FilterValues.contrastAt(i)));
         addSlider(c, col, "Gamma", GAMMA_NAMES, FilterValues.gammaIndex(st.value(COLOR_GAMMA_KEY)), "Darker", "Brighter", i -> st.value(COLOR_GAMMA_KEY, FilterValues.gammaAt(i)));
         addSlider(c, col, "Saturation", SAT_NAMES, FilterValues.saturationIndex(st.value(COLOR_SAT_KEY)), "Grey", "Vivid", i -> st.value(COLOR_SAT_KEY, FilterValues.saturationAt(i)));
+        LinearLayout fhdr = new LinearLayout(c); fhdr.setOrientation(LinearLayout.VERTICAL); box.addView(fhdr);
+        addSlider(c, fhdr, "HDR strength", CAS_NAMES, FilterValues.casIndex(st.value(HDR_STR_KEY)), "Soft", "Strong", i -> st.value(HDR_STR_KEY, FilterValues.casAt(i)));
+        addSlider(c, fhdr, "Glow", CAS_NAMES, FilterValues.casIndex(st.value(HDR_GLOW_KEY)), "Off", "High", i -> st.value(HDR_GLOW_KEY, FilterValues.casAt(i)));
+        addSlider(c, fhdr, "Shadow lift", CAS_NAMES, FilterValues.casIndex(st.value(HDR_SHADOW_KEY)), "Deep", "Lifted", i -> st.value(HDR_SHADOW_KEY, FilterValues.casAt(i)));
+        addSlider(c, fhdr, "Saturation", SAT_NAMES, FilterValues.saturationIndex(st.value(HDR_SAT_KEY)), "Grey", "Vivid", i -> st.value(HDR_SAT_KEY, FilterValues.saturationAt(i)));
+        LinearLayout hdr10 = new LinearLayout(c); hdr10.setOrientation(LinearLayout.VERTICAL); box.addView(hdr10);
+        addSlider(c, hdr10, "Peak brightness", HDR10_PEAK_NAMES, FilterValues.hdr10PeakIndex(st.value(HDR10_PEAK_KEY)), "400", "2400", i -> st.value(HDR10_PEAK_KEY, FilterValues.hdr10PeakAt(i)));
+        addSlider(c, hdr10, "Paper white", HDR10_PAPER_NAMES, FilterValues.hdr10PaperIndex(st.value(HDR10_PAPER_KEY)), "100", "500", i -> st.value(HDR10_PAPER_KEY, FilterValues.hdr10PaperAt(i)));
+        addSlider(c, hdr10, "Highlight boost", GAMMA_NAMES, FilterValues.gammaIndex(st.value(HDR10_BOOST_KEY)), "Flat", "Punchy", i -> st.value(HDR10_BOOST_KEY, FilterValues.gammaAt(i)));
+        addSlider(c, hdr10, "Saturation", SAT_NAMES, FilterValues.saturationIndex(st.value(HDR10_SAT_KEY)), "Grey", "Vivid", i -> st.value(HDR10_SAT_KEY, FilterValues.saturationAt(i)));
 
         Runnable sync = () -> {
             int m = st.mode();
             cas.setVisibility(m == CAS ? android.view.View.VISIBLE : android.view.View.GONE);
             deb.setVisibility(m == DEBAND ? android.view.View.VISIBLE : android.view.View.GONE);
             col.setVisibility(m == COLOR ? android.view.View.VISIBLE : android.view.View.GONE);
+            fhdr.setVisibility(m == HDR ? android.view.View.VISIBLE : android.view.View.GONE);
+            hdr10.setVisibility(m == HDR10 ? android.view.View.VISIBLE : android.view.View.GONE);
         };
         g.setOnCheckedChangeListener((gr, id) -> { if (id >= 3500 && id < 3500 + MODES.length) { st.mode(id - 3500); sync.run(); } });
         sync.run();
@@ -199,8 +235,10 @@ final class Filters {
 
     private static int clampKey(String key, int v) {
         if (key.equals(COLOR_BRI_KEY) || key.equals(COLOR_CON_KEY)) return clamp(v, -100, 100);
-        if (key.equals(COLOR_GAMMA_KEY)) return clamp(v, 50, 250);
-        if (key.equals(COLOR_SAT_KEY)) return clamp(v, 0, 200);
+        if (key.equals(COLOR_GAMMA_KEY) || key.equals(HDR10_BOOST_KEY)) return clamp(v, 50, 250);
+        if (key.equals(COLOR_SAT_KEY) || key.equals(HDR_SAT_KEY) || key.equals(HDR10_SAT_KEY)) return clamp(v, 0, 200);
+        if (key.equals(HDR10_PEAK_KEY)) return clamp(v, 400, 2400);
+        if (key.equals(HDR10_PAPER_KEY)) return clamp(v, 100, 500);
         return clamp(v, 0, 100);
     }
 
