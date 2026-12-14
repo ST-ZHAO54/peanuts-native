@@ -22,7 +22,8 @@ final class GyroAim {
     private GyroAim() {}
 
     static final String ON_KEY = "gyro_aim", ACT_KEY = "gyro_act", HOLD_KEY = "gyro_hold", SENS_KEY = "gyro_sens",
-            DEAD_KEY = "gyro_dead", SMOOTH_KEY = "gyro_smooth", MIN_KEY = "gyro_min", INVX_KEY = "gyro_invx", INVY_KEY = "gyro_invy";
+            DEAD_KEY = "gyro_dead", SMOOTH_KEY = "gyro_smooth", MIN_KEY = "gyro_min", CURVE_KEY = "gyro_curve", YRATIO_KEY = "gyro_yratio",
+            INVX_KEY = "gyro_invx", INVY_KEY = "gyro_invy";
     private static final String NOTE = "Rate maps the gyro's angular velocity directly to the stick, the closest a stick gets to a mouse. Smoothing is adaptive: more at slow movement, almost none when turning fast. The minimum output lifts small movements over the game's own stick deadzone. Off leaves the phone's gyro on the game's six-axis.";
 
     static boolean enabled(Context c, String id) { return Prefs.of(c).getBoolean(Prefs.gameKey(ON_KEY, id), false); }
@@ -39,6 +40,10 @@ final class GyroAim {
     static void smooth(Context c, String id, int v) { Prefs.of(c).edit().putInt(Prefs.gameKey(SMOOTH_KEY, id), GyroValues.smooth(v)).commit(); push(c, id); }
     static int min(Context c, String id) { return GyroValues.min(Prefs.of(c).getInt(Prefs.gameKey(MIN_KEY, id), GyroValues.MIN_DEFAULT)); }
     static void min(Context c, String id, int v) { Prefs.of(c).edit().putInt(Prefs.gameKey(MIN_KEY, id), GyroValues.min(v)).commit(); push(c, id); }
+    static int curve(Context c, String id) { return GyroValues.curve(Prefs.of(c).getInt(Prefs.gameKey(CURVE_KEY, id), GyroValues.CURVE_DEFAULT)); }
+    static void curve(Context c, String id, int v) { Prefs.of(c).edit().putInt(Prefs.gameKey(CURVE_KEY, id), GyroValues.curve(v)).commit(); push(c, id); }
+    static int yratio(Context c, String id) { return GyroValues.yratio(Prefs.of(c).getInt(Prefs.gameKey(YRATIO_KEY, id), GyroValues.YRATIO_DEFAULT)); }
+    static void yratio(Context c, String id, int v) { Prefs.of(c).edit().putInt(Prefs.gameKey(YRATIO_KEY, id), GyroValues.yratio(v)).commit(); push(c, id); }
     static boolean invx(Context c, String id) { return Prefs.of(c).getBoolean(Prefs.gameKey(INVX_KEY, id), false); }
     static void invx(Context c, String id, boolean v) { Prefs.of(c).edit().putBoolean(Prefs.gameKey(INVX_KEY, id), v).commit(); push(c, id); }
     static boolean invy(Context c, String id) { return Prefs.of(c).getBoolean(Prefs.gameKey(INVY_KEY, id), false); }
@@ -51,7 +56,7 @@ final class GyroAim {
     }
 
     static String[] lines(Context c, String id) {
-        return GyroValues.lines(enabled(c, id), act(c, id), hold(c, id), sens(c, id), dead(c, id), smooth(c, id), min(c, id), invx(c, id), invy(c, id));
+        return GyroValues.lines(enabled(c, id), act(c, id), hold(c, id), sens(c, id), dead(c, id), smooth(c, id), min(c, id), curve(c, id), yratio(c, id), invx(c, id), invy(c, id));
     }
 
     /** The host's switches for a run (env.txt lines come after these and win) */
@@ -93,6 +98,8 @@ final class GyroAim {
         int dead(); void dead(int v);
         int smooth(); void smooth(int v);
         int min(); void min(int v);
+        int curve(); void curve(int v);
+        int yratio(); void yratio(int v);
         boolean invx(); void invx(boolean v);
         boolean invy(); void invy(boolean v);
         void commit();
@@ -115,6 +122,10 @@ final class GyroAim {
         @Override public void smooth(int v) { GyroAim.smooth(c, id, v); }
         @Override public int min() { return GyroAim.min(c, id); }
         @Override public void min(int v) { GyroAim.min(c, id, v); }
+        @Override public int curve() { return GyroAim.curve(c, id); }
+        @Override public void curve(int v) { GyroAim.curve(c, id, v); }
+        @Override public int yratio() { return GyroAim.yratio(c, id); }
+        @Override public void yratio(int v) { GyroAim.yratio(c, id, v); }
         @Override public boolean invx() { return GyroAim.invx(c, id); }
         @Override public void invx(boolean v) { GyroAim.invx(c, id, v); }
         @Override public boolean invy() { return GyroAim.invy(c, id); }
@@ -125,11 +136,12 @@ final class GyroAim {
     private static final class Local implements State {
         private final Context c; private final String id;
         private boolean on, hold, invx, invy;
-        private int act, sens, dead, smooth, min;
+        private int act, sens, dead, smooth, min, curve, yratio;
         Local(Context c, String id) {
             this.c = c; this.id = id;
             on = GyroAim.enabled(c, id); act = GyroAim.act(c, id); hold = GyroAim.hold(c, id);
             sens = GyroAim.sens(c, id); dead = GyroAim.dead(c, id); smooth = GyroAim.smooth(c, id); min = GyroAim.min(c, id);
+            curve = GyroAim.curve(c, id); yratio = GyroAim.yratio(c, id);
             invx = GyroAim.invx(c, id); invy = GyroAim.invy(c, id);
         }
         @Override public boolean on() { return on; }
@@ -146,6 +158,10 @@ final class GyroAim {
         @Override public void smooth(int v) { smooth = GyroValues.smooth(v); }
         @Override public int min() { return min; }
         @Override public void min(int v) { min = GyroValues.min(v); }
+        @Override public int curve() { return curve; }
+        @Override public void curve(int v) { curve = GyroValues.curve(v); }
+        @Override public int yratio() { return yratio; }
+        @Override public void yratio(int v) { yratio = GyroValues.yratio(v); }
         @Override public boolean invx() { return invx; }
         @Override public void invx(boolean v) { invx = v; }
         @Override public boolean invy() { return invy; }
@@ -155,6 +171,7 @@ final class GyroAim {
                     .putInt(Prefs.gameKey(ACT_KEY, id), act).putBoolean(Prefs.gameKey(HOLD_KEY, id), hold)
                     .putInt(Prefs.gameKey(SENS_KEY, id), sens).putInt(Prefs.gameKey(DEAD_KEY, id), dead)
                     .putInt(Prefs.gameKey(SMOOTH_KEY, id), smooth).putInt(Prefs.gameKey(MIN_KEY, id), min)
+                    .putInt(Prefs.gameKey(CURVE_KEY, id), curve).putInt(Prefs.gameKey(YRATIO_KEY, id), yratio)
                     .putBoolean(Prefs.gameKey(INVX_KEY, id), invx).putBoolean(Prefs.gameKey(INVY_KEY, id), invy).commit();
             push(c, id);
         }
@@ -191,6 +208,8 @@ final class GyroAim {
         slider(c, body, "Deadzone", GyroValues.DEAD_NAMES, st.dead(), "Small", "Large", i -> st.dead(i));
         slider(c, body, "Smoothing", GyroValues.SMOOTH_NAMES, st.smooth(), "Raw", "Smooth", i -> st.smooth(i));
         slider(c, body, "Minimum output", GyroValues.MIN_NAMES, st.min(), "Off", "Larger", i -> st.min(i));
+        slider(c, body, "Response curve", GyroValues.CURVE_NAMES, st.curve(), "Responsive", "Linear", i -> st.curve(i));
+        slider(c, body, "Vertical ratio", GyroValues.YRATIO_NAMES, st.yratio(), "Lower", "Higher", i -> st.yratio(i));
 
         CheckBox ix = new CheckBox(c); ix.setText("Invert X"); ix.setChecked(st.invx()); ix.setOnCheckedChangeListener((b, v) -> st.invx(v)); body.addView(ix);
         CheckBox iy = new CheckBox(c); iy.setText("Invert Y"); iy.setChecked(st.invy()); iy.setOnCheckedChangeListener((b, v) -> st.invy(v)); body.addView(iy);
