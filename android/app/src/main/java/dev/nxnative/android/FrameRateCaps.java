@@ -52,9 +52,15 @@ final class FrameRateCaps {
     static int paceMax(Profile p) { return p != null && !p.decoupled && (p.fpsLimit > 0 || p.optInPresentRate()) ? p.fpsLimitMax : 60; }
     /** The frame limits the profile allows (stored values: 0 = 60 fps, GAME_OWNED), whatever the display */
     static int[] paceCaps(Profile p) {
-        if (p != null && !p.fpsModes.isEmpty()) return p.fpsModeCaps();
+        int[] base;
+        if (p != null && !p.fpsModes.isEmpty()) base = p.fpsModeCaps();
         // PEANUTS: Whole-step games expose only their supported divisors.
-        return p != null && (steps(p) || p.fpsLocker.contains(",vsync_u32,")) ? new int[] {GAME_OWNED, 0, 30, 20} : rates(paceMax(p), p == null ? 20 : p.fpsLimitMin);
+        else base = p != null && (steps(p) || p.fpsLocker.contains(",vsync_u32,")) ? new int[] {GAME_OWNED, 0, 30, 20} : rates(paceMax(p), p == null ? 20 : p.fpsLimitMin);
+        if (contains(base, 30)) return base;
+        int[] out = new int[base.length + 1];
+        System.arraycopy(base, 0, out, 0, base.length);
+        out[base.length] = 30;   // Always allow 30 fps for LSFG power-saving tests
+        return out;
     }
 
     /** The display's highest refresh rate as the menus use it: never below 60 (every display shows 60 and the caps under it) */
@@ -96,10 +102,10 @@ final class FrameRateCaps {
         for (int i = 0; i < menu.length; i++) {
             int v = menu[i];
             boolean ok;
-            if (v == 0) ok = true;
+            if (v == 0 || v == 30) ok = true;   // Always allow 30 fps (method B: force 30 fps for LSFG power-saving)
             else if (v > 60) ok = false;
             else ok = hostRates >= 0 && (hostRates & 1 << rateBit(v)) != 0;
-            if (ok && v > 0 && p != null && !p.fpsModes.isEmpty()) ok = ("," + p.fpsModes + ",").contains("," + v + ",");
+            if (ok && v > 0 && v != 30 && p != null && !p.fpsModes.isEmpty()) ok = ("," + p.fpsModes + ",").contains("," + v + ",");
             if (ok) { on[i] = true; n++; }
         }
         int[] out = new int[n]; int k = 0;

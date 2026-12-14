@@ -466,6 +466,7 @@ final class SidePanel extends FrameLayout {
                 int v = choices[id - 2000];
                 Prefs.fpsCap(act, game(), v);   // the running game's own cap from now on (the main screen's stays the default of the others)
                 Native.fpsCapSet(v);
+                Native.fpsLimitSet(v == 30 ? 30 : 0);   // fallback host limiter when forcing 30 fps without an engine lock
                 refresh();
             });
         }
