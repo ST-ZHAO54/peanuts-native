@@ -15,6 +15,8 @@ class FloorAuto(unittest.TestCase):
         start = dev_src.index('enum { FSPAN = 64 };')
         end = dev_src.index('void vka_floor_stats(', start)
         dev_block = dev_src[start:end]
+        demand = dev_src.index('static int floor_mode(')
+        dev_block += 'static int g_kg_n = 1;\n' + dev_src[demand:dev_src.index('static int floor_tail_level', demand)]
 
         harness = r'''
 #include <assert.h>
@@ -31,7 +33,8 @@ int nxhost_fps_limit_get(void) __attribute__((weak));
 int dm_fps_cap_get(void) { return g_lim; }
 int nxhost_fps_limit_get(void) { return g_lim; }
 static double g_gpu_ms = 10.0;
-double mtl_gpu_ms(uint64_t f) { (void)f; return g_gpu_ms; }
+static uint64_t spike_frame;
+double mtl_gpu_ms(uint64_t f) { return f == spike_frame ? 50.0 : g_gpu_ms; }
 
 static double VKA_ENVF(const char *k, double d) {
     const char *e = getenv(k);
@@ -60,7 +63,44 @@ int main(int argc, char **argv) {
     g_kg_host = 1;
     int fl = -1;
 
-    if (!strcmp(sc, "latch_recovery")) {
+    if (!strcmp(sc, "demand")) {
+        g_kg_host = 0;
+        assert(floor_mode() == 3);
+        g_gpu_ms = -1;
+        floor_demand(floor_top(), 1);
+        assert(g_demand == 0);
+        g_gpu_ms = 10;
+        for (int f = 2; f <= 80; f++) floor_demand(100, f);
+        assert(g_demand > 0 && g_demand < 100 && g_demand % 25 != 0);
+        g_gpu_ms = 18;
+        for (int f = 81; f <= 110; f++) floor_demand(100, f);
+        assert(g_demand == 100);
+        floor_demand(42, 111);
+        assert(g_demand == 42);
+        g_lim = 30;
+        g_gpu_ms = 10;
+        for (int f = 112; f <= 180; f++) floor_demand(100, f);
+        assert(g_demand == 0);
+    } else if (!strcmp(sc, "binary_demand")) {
+        assert(floor_mode() == 3);
+        spike_frame = 30;
+        for (int f = 1; f < 50; f++) {
+            floor_demand(100, f);
+            assert(g_demand == 0);
+        }
+        g_gpu_ms = 17;
+        floor_demand(100, 50);
+        assert(g_demand == 100);
+        g_gpu_ms = 10;
+        floor_demand(100, 51);
+        assert(g_demand == 0);
+        g_gpu_ms = 17;
+        floor_demand(100, 52);
+        assert(g_demand == 100);
+        g_gpu_ms = -1;
+        floor_demand(100, 53);
+        assert(g_demand == 0);
+    } else if (!strcmp(sc, "latch_recovery")) {
         // 1. TotK 60 fps: load spike at startup latches 100%, then steady CPU-overlapped 60 fps drops to 0%.
         feed_frames(1, 50, 20.6, 10.0, 25.0, &fl);
         assert(fl == 100);
@@ -223,6 +263,7 @@ int main(int argc, char **argv) {
 }
 '''
         scenarios = [
+            'demand', 'binary_demand',
             'latch_recovery',
             'cpu_overlap_no_false_boost',
             'genuine_fps_miss_boosts',

@@ -1215,7 +1215,7 @@ void vka_up_stats(uint64_t *batches, uint64_t *waits, double *wait_ms) { if (bat
 // decides between its 20 and 30 fps: in one live session (CPU capped at 2.23 GHz) 85 % of the frames at 30 fps with the floor at 100, 0-16 % at 70 or with the
 // driver's governor. The cost is power while a frame's GPU work runs; a lower floor or 0 gives it back
 // A hint is the queue's state until changed; the kernel takes the highest of all queues' floors
-// DM_VK_GPU_FLOOR_AUTO=1 (live; default 0 = the fixed floor): the floor follows what the frame needs, between 0 and DM_VK_GPU_FLOOR. Each frame's span from the start of the replay's
+// DM_VK_GPU_FLOOR_AUTO=1 (live; 0 = the fixed floor): the floor follows what the frame needs, between 0 and DM_VK_GPU_FLOOR. Each frame's span from the start of the replay's
 // recording of its first submission to the GPU end of its last (vka_exec.c, vka_floor_span: recording plus the GPU tail) is held against the period the frame aims at: the game's
 // shortest period (vka_floor_period_ns), not the period it presents at now. Over the last 30 frames: the 90th percentile within 2 ms of the period raises the floor a step (within
 // 0.5 ms: to DM_VK_GPU_FLOOR at once); more than 5 ms below it (DM_VK_GPU_FLOOR_LO; raise: DM_VK_GPU_FLOOR_HI, 2 ms) for 60 frames since the last change lowers it a step. Steps of 25 %
@@ -1338,7 +1338,7 @@ static int floor_auto(int top, uint64_t f) {
 void vka_floor_stats(char *b, size_t n) {   // the replay statistics: frames at each floor step since the last call
     uint64_t t = 0; for (int i = 0; i < 5; i++) t += g_floor_frames[i];
     if (!t) { if (n) b[0] = 0; return; }
-    snprintf(b, n, "GPU clock floor (auto): frames at 0/25/50/75/100 %%: %.0f/%.0f/%.0f/%.0f/%.0f %%; recording start to GPU end p90 %.1f ms on average", 100.0 * g_floor_frames[0] / t, 100.0 * g_floor_frames[1] / t, 100.0 * g_floor_frames[2] / t,
+    snprintf(b, n, "GPU clock floor (auto): frames at 0-24/25-49/50-74/75-99/100 %%: %.0f/%.0f/%.0f/%.0f/%.0f %%; recording start to GPU end p90 %.1f ms on average", 100.0 * g_floor_frames[0] / t, 100.0 * g_floor_frames[1] / t, 100.0 * g_floor_frames[2] / t,
              100.0 * g_floor_frames[3] / t, 100.0 * g_floor_frames[4] / t, g_p90_n ? g_p90_sum / g_p90_n : 0.0);
     g_p90_sum = 0; g_p90_n = 0;
     memset(g_floor_frames, 0, sizeof g_floor_frames);
@@ -1460,33 +1460,44 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // every such submission handed over has completed. A submission is counted when its span op is posted (vka_floor_tail_add) and the count is given back by that op on
 // completion, so the two always pair: before 2026-11-03 every completed submission with draws took one off, also those committed before a live switch to mode 2 or whose
 // end failed, and the floor could drop with a counted submission still on the GPU
-// PEANUTS: DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
-// every scene (the beat, dm/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 3 elsewhere (this fork: the demand floor below, not the fixed one)
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", !V.perf_hint && g_kg_host ? 1 : 3) : -1; }
+static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 3) : -1; }
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
-// DM_VK_GPU_FLOOR_AUTO=3: the tail floor (2) at a level that follows the GPU's own work. Once a frame (vka_gpu_floor) the p90 of the last 30 frames' GPU busy time is held
-// against the period the frame aims at: over 70 % raises the level a step, under 35 % for 60 frames since the last change lowers it one, down to 0 (the governor). A game
-// with 4-5 ms of GPU work in a 33 ms frame then does not hold the highest clock
+// Mode 3: use completed GPU times only. Missing timestamps leave scaling to the governor.
 double mtl_gpu_ms(uint64_t f);
-static _Atomic int g_demand = -1;   // the level, read by the submitting and the completion thread; -1: not decided yet
+static _Atomic int g_demand;
 static void floor_demand(int top, uint64_t f) {
-    static uint64_t last_f, changed_f;
-    int cur = atomic_load(&g_demand);
-    if (cur < 0 || cur > top) { cur = top; atomic_store(&g_demand, cur); }
-    if (f == last_f) return;
+    static uint64_t last_f;
+    int was = atomic_load(&g_demand);
+    if (f == last_f) {
+        if (was > top) atomic_store(&g_demand, top);
+        return;
+    }
     last_f = f;
-    g_floor_frames[cur / 25 < 5 ? cur / 25 : 4]++;
     uint64_t v[30]; int n = 0;
-    for (uint64_t g = f > 10 ? f - 10 : 0; g > 0 && g + 40 > f && n < 30; g--) { double gm = mtl_gpu_ms(g); if (gm > 0) v[n++] = (uint64_t)(gm * 1000.0); }
-    if (n < 20) return;   // no GPU times (yet, or from this driver): the level stays
-    qsort(v, n, sizeof *v, cmp_u64);
-    double p90 = v[n * 9 / 10] / 1000.0, per = vka_floor_period_ns() / 1e6;
-    int was = cur;
-    if (p90 > per * 0.70) cur = cur + 25 > top ? top : cur + 25;
-    else if (p90 < per * 0.35 && f - changed_f >= 60) cur = cur - 25 < 0 ? 0 : cur - 25;
+    for (uint64_t g = f > 10 ? f - 10 : 0; g > 0 && g + 40 > f && n < 30; g--) {
+        double ms = mtl_gpu_ms(g);
+        if (ms > 0) v[n++] = (uint64_t)(ms * 1e6);
+    }
+    int cur = 0;
+    if (n >= 20 && top > 0) {
+        qsort(v, n, sizeof *v, cmp_u64);
+        double load = (double)v[n * 9 / 10] / vka_floor_period_ns();
+        if (!V.perf_hint && g_kg_host) {
+            // A nonzero KGSL request here always means maximum clock.
+            if (load >= (was ? 0.75 : 0.95)) cur = top;
+        } else {
+            // Map 35-90% of the frame budget to 0-100%. Rise faster than we decay.
+            int target = load >= 0.90 ? 100 : load <= 0.35 ? 0 : (int)((load - 0.35) * 100 / 0.55 + 0.5);
+            cur = target;
+            if (cur > was + 8) cur = was + 8;
+            if (cur < was - 2) cur = was - 2;
+            if (cur > top) cur = top;
+        }
+    }
+    g_floor_frames[cur / 25]++;
     if (cur == was) return;
-    changed_f = f; atomic_store(&g_demand, cur);
-    if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor (demand) %d -> %d %%: frame %llu, GPU p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per);
+    atomic_store(&g_demand, cur);
+    if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor (demand) %d -> %d %%: frame %llu, %d samples", was, cur, (unsigned long long)f, n);
 }
 static int floor_tail_level(void) { int top = floor_top(), d = atomic_load(&g_demand); return floor_mode() == 3 && d >= 0 && d < top ? d : top; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_VIA=adpf): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
@@ -1502,16 +1513,23 @@ void vka_floor_done(int counted) {     // the completion thread, that submission
     int m = floor_mode(); if (m == 2 || m == 3) floor_set_(floor_tail_level(), 1, 0);
 }
 void vka_gpu_floor(void) {
-    int mode = floor_mode(); if (mode == 3) { uint64_t vka_frame(void); floor_demand(floor_top(), vka_frame()); }
-    if (mode < 0 || mode == 2 || mode == 3) return;
-    int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
+    int mode = floor_mode();
+    if (mode < 0 || mode == 2) return;
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();
-    if (mode == 1) s = floor_auto(s, f);
-    static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
-    int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
-    if (again) sent_f = f;
-    floor_set_(s, 0, again);
+    int s = floor_top();
+    if (mode == 3) {
+        floor_demand(s, f);
+        // The queue hint is applied at commit. Only host DCVS also needs the beat.
+        if (V.perf_hint || !g_kg_host) return;
+        s = atomic_load(&g_demand);
+    } else {
+        if (mode == 1) s = floor_auto(s, f);
+        static uint64_t sent_f;   // KGSL loses the rule when the GMU registers the context again.
+        int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
+        if (again) sent_f = f;
+        floor_set_(s, 0, again);
+    }
     { extern void peanuts_gpu_floor_beat(int, int) __attribute__((weak)); if (g_kg_host && !V.perf_hint && peanuts_gpu_floor_beat && VKA_ENV("PN_GPU_FLOOR_BEAT", 1)) peanuts_gpu_floor_beat(s, VKA_ENV("PN_GPU_FLOOR_BEAT_MS", 8)); }   // PEANUTS: the floor reaches the clock on "highest only" kernels (dm/peanuts/peanuts_gpufloor.c)
 }
 #endif
