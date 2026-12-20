@@ -83,22 +83,14 @@ int main(int argc, char **argv) {
         assert(g_demand == 0);
     } else if (!strcmp(sc, "binary_demand")) {
         assert(floor_mode() == 3);
-        spike_frame = 30;
-        for (int f = 1; f < 50; f++) {
-            floor_demand(100, f);
-            assert(g_demand == 0);
-        }
         g_gpu_ms = 17;
-        floor_demand(100, 50);
+        for (int f = 1; f <= 60; f++) floor_demand(100, f);
         assert(g_demand == 100);
         g_gpu_ms = 10;
-        floor_demand(100, 51);
-        assert(g_demand == 0);
-        g_gpu_ms = 17;
-        floor_demand(100, 52);
-        assert(g_demand == 100);
+        floor_demand(100, 61);
+        assert(g_demand == 98);
         g_gpu_ms = -1;
-        floor_demand(100, 53);
+        for (int f = 62; f <= 120; f++) floor_demand(100, f);
         assert(g_demand == 0);
     } else if (!strcmp(sc, "latch_recovery")) {
         // 1. TotK 60 fps: load spike at startup latches 100%, then steady CPU-overlapped 60 fps drops to 0%.

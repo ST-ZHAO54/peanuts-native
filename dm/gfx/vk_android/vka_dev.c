@@ -1479,20 +1479,19 @@ static void floor_demand(int top, uint64_t f) {
         if (ms > 0) v[n++] = (uint64_t)(ms * 1e6);
     }
     int cur = 0;
-    if (n >= 20 && top > 0) {
+    if (n < 20 || top <= 0) {
+        atomic_store(&g_demand, 0);
+        return;
+    }
+    if (n >= 20) {
         qsort(v, n, sizeof *v, cmp_u64);
         double load = (double)v[n * 9 / 10] / vka_floor_period_ns();
-        if (!V.perf_hint && g_kg_host) {
-            // A nonzero KGSL request here always means maximum clock.
-            if (load >= (was ? 0.75 : 0.95)) cur = top;
-        } else {
-            // Map 35-90% of the frame budget to 0-100%. Rise faster than we decay.
-            int target = load >= 0.90 ? 100 : load <= 0.35 ? 0 : (int)((load - 0.35) * 100 / 0.55 + 0.5);
-            cur = target;
-            if (cur > was + 8) cur = was + 8;
-            if (cur < was - 2) cur = was - 2;
-            if (cur > top) cur = top;
-        }
+        // Scale proportionally on GMU DCVS too. Hardware selects the actual clock within this requested floor.
+        int target = load >= 0.90 ? 100 : load <= 0.35 ? 0 : (int)((load - 0.35) * 100 / 0.55 + 0.5);
+        cur = target;
+        if (cur > was + 8) cur = was + 8;
+        if (cur < was - 2) cur = was - 2;
+        if (cur > top) cur = top;
     }
     g_floor_frames[cur / 25]++;
     if (cur == was) return;
@@ -1520,8 +1519,8 @@ void vka_gpu_floor(void) {
     int s = floor_top();
     if (mode == 3) {
         floor_demand(s, f);
-        // The queue hint is applied at commit. Only host DCVS also needs the beat.
-        if (V.perf_hint || !g_kg_host) return;
+        // The request reaches GMU DCVS directly. Host DCVS also needs the beat.
+        if (V.perf_hint) { floor_set_(atomic_load(&g_demand), 0, 0); return; }
         s = atomic_load(&g_demand);
     } else {
         if (mode == 1) s = floor_auto(s, f);
