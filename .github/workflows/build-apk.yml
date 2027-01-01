@@ -64,6 +64,8 @@ jobs:
           apk=$(ls "$RUNNER_TEMP"/rel/PeanutsNative-*.apk | head -1); echo "release APK: $apk"
           echo "RELEASE_APK=$(basename "$apk")" >> "$GITHUB_ENV"
           sh scripts/build-fork.sh --stage "$apk" "$RUNNER_TEMP/stage"
+      - name: Fetch large profile tables
+        run: if [ -f scripts/tables.py ]; then python3 scripts/tables.py get; fi
       - name: Build
         run: |
           export NX_STAGE="$RUNNER_TEMP/stage" GRADLE="$GITHUB_WORKSPACE/app/gradlew"
