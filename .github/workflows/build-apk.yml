@@ -1,4 +1,4 @@
-# Fork: builds this fork's Peanuts APK on GitHub (peanuts/scripts/build-fork.sh), with the native libraries of an official
+# Fork: builds this fork's Peanuts APK on GitHub (scripts/build-fork.sh), with the native libraries of an official
 # igawa6/peanuts-native release APK as the stage. Run it by hand (Actions › build-apk › Run workflow), or it runs on every push to my-changes.
 # Signing: put base64 of your ~/.android/debug.keystore in the repository secret DEBUG_KEYSTORE_B64, so the APK installs over the one on
 # your phone (same signature, data kept). Without it the runner's own debug key signs the APK and you would have to uninstall first.
@@ -63,17 +63,17 @@ jobs:
           gh release download $TAG --repo igawa6/peanuts-native --pattern 'PeanutsNative-*.apk' --dir "$RUNNER_TEMP/rel"
           apk=$(ls "$RUNNER_TEMP"/rel/PeanutsNative-*.apk | head -1); echo "release APK: $apk"
           echo "RELEASE_APK=$(basename "$apk")" >> "$GITHUB_ENV"
-          sh peanuts/scripts/build-fork.sh --stage "$apk" "$RUNNER_TEMP/stage"
+          sh scripts/build-fork.sh --stage "$apk" "$RUNNER_TEMP/stage"
       - name: Build
         run: |
-          export NX_STAGE="$RUNNER_TEMP/stage" GRADLE="$GITHUB_WORKSPACE/android/app/gradlew"
+          export NX_STAGE="$RUNNER_TEMP/stage" GRADLE="$GITHUB_WORKSPACE/app/gradlew"
           chmod +x "$GRADLE"
-          sh peanuts/scripts/build-fork.sh -q apk
-          ls -la android/app/out/
+          sh scripts/build-fork.sh -q apk
+          ls -la app/out/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: peanuts-apk
-          path: android/app/out/nxnative-android-peanuts.apk
+          path: app/out/nxnative-android-peanuts.apk
           retention-days: 30
       - name: Publish as a release of this fork
         env:
@@ -81,7 +81,7 @@ jobs:
         run: |
           ver=$(echo "$RELEASE_APK" | sed -E 's/PeanutsNative-(.*)\.apk/\1/')
           tag="fork-$ver-$(git rev-parse --short HEAD)"
-          gh release create "$tag" android/app/out/nxnative-android-peanuts.apk --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" app/out/nxnative-android-peanuts.apk --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "Peanuts Native $ver (fork, $(git rev-parse --short HEAD))" \
             --notes "Built by GitHub Actions from ${GITHUB_REF_NAME} ($(git rev-parse --short HEAD)) with the native libraries of igawa6/peanuts-native $RELEASE_APK." \
             || echo "::warning::release $tag exists already"
