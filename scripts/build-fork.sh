@@ -14,7 +14,7 @@ if [ "${1:-}" = "--stage" ]; then
 fi
 : "${NX_STAGE:?set NX_STAGE to the stage folder (build-fork.sh --stage <release apk> <folder>)}"
 # BotW first (the self-test's host), then every profile with the files the build reads
-games=$(for d in games/01*/; do g=$(basename "$d"); [ -f "$d/game.tsv" ] && [ -f "$d/shader_map.tsv" ] && grep -q '^build	' "$d/game.tsv" && echo "$g"; done | grep -v '^01007EF00011E000$')
+games=$(for d in games/01*/; do g=$(basename "$d"); [ -f "$d/game.tsv" ] && { [ -f "$d/shader_files.tsv" ] || [ -f "kits/tables/$g.tsv" ]; } && grep -q '^build	' "$d/game.tsv" && echo "$g"; done | grep -v '^01007EF00011E000$')
 games="01007EF00011E000 $games"
 cd app
 exec "${GRADLE:-gradle}" --no-daemon -PnxPackStage="$NX_STAGE" -PnxApp=peanuts -PnxGames="$(echo $games | tr ' ' ',')" "${@:-apk}"
