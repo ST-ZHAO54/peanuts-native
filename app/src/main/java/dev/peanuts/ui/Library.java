@@ -2776,8 +2776,8 @@ public final class Library {
             @Override public void getOutline(View v, android.graphics.Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), PUi.dp(a, 16)); }
         });
         cover.setElevation(PUi.dp(a, 10));
-        cover.setOutlineSpotShadowColor(PUi.col(a, R.color.bn_banana));
-        cover.setOutlineAmbientShadowColor(PUi.col(a, R.color.bn_banana));
+        cover.setOutlineSpotShadowColor(PUi.col(a, R.color.pn_primary));
+        cover.setOutlineAmbientShadowColor(PUi.col(a, R.color.pn_primary));
     }
 
     /** PEANUTS: the cover, blurred, behind the page and above the bananas; null takes it away. MainActivity.build removes it with the page's other views */
@@ -2794,7 +2794,7 @@ public final class Library {
             backdrop = new ImageView(a);
             backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
             backdrop.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            backdrop.setColorFilter(PUi.col(a, R.color.bn_bg) & 0x00FFFFFF | 0x99000000, android.graphics.PorterDuff.Mode.SRC_ATOP);   // the page's own colour keeps the text readable
+            backdrop.setColorFilter(PUi.col(a, R.color.pn_bg) & 0x00FFFFFF | 0x99000000, android.graphics.PorterDuff.Mode.SRC_ATOP);   // the page's own colour keeps the text readable
             backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(60, 60, android.graphics.Shader.TileMode.CLAMP));
             frame.addView(backdrop, 1, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             backdropArt = null;
