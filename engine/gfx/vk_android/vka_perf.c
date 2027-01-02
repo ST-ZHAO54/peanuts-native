@@ -117,6 +117,7 @@ static int64_t span_target(double period_s, int pct) { (void)period_s; int64_t v
 uint64_t vka_floor_span_of(uint64_t f); uint64_t vka_frame_start_ns(uint64_t f); uint64_t now_ns(void);
 static void pace_tick(double period_s);
 void vka_perf_frame(double period_s) {
+    vka_floor_request(period_s);
     pace_tick(period_s);
     if (period_s > 0.004 && period_s < 0.2) {   // the shortest period the game asked for (vka_dev.c vka_floor_period_ns)
         // a period counts once 60 presents in a row asked for it (within 2 %): a single present at one vsync of a 120 Hz tick (8.3 ms) during a menu or a load

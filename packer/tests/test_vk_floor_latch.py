@@ -31,7 +31,7 @@ static void run(uint64_t n, double span_ms) {   // n frames whose span (recordin
     for (uint64_t i = 0; i < n; i++) {
         g_f++;
         if (g_f > 3) vka_floor_span(g_f - 3, (uint64_t)(span_ms * 1e6));
-        g_fl = floor_auto(100, g_f);
+        g_fl = floor_auto(100, g_f, 100);
     }
 }
 static uint64_t held_after_burst(void) {   // frames still at the highest clock after a burst ends, in calm frames

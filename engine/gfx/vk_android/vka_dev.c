@@ -1225,9 +1225,12 @@ static double g_p90_sum; static uint64_t g_p90_n;
 // clock where the game can step back up. DM_VK_GPU_FLOOR_PERIOD=<ms> (live; default 0 = the shortest period) sets it instead (33.3: the cap before 2026-11-05)
 _Atomic int64_t vka_period_min_ns;   // the shortest present period the game asked for (vka_perf.c vka_perf_frame); 0 = none yet
 // a period no shorter than the active frame cap's (hle_fpslock.c dm_fps_cap_get, else the frame limit): the GPU floor's period here and the ADPF target (vka_perf.c), one rule
-int64_t vka_cap_period_clamp(int64_t ns) {
+static int floor_cap(void) {
     int dm_fps_cap_get(void) __attribute__((weak)), nxhost_fps_limit_get(void) __attribute__((weak));
-    int cap = &dm_fps_cap_get ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
+    return &dm_fps_cap_get ? dm_fps_cap_get() : (&nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0);
+}
+int64_t vka_cap_period_clamp(int64_t ns) {
+    int cap = floor_cap();
     if (cap > 0) {
         int64_t cap_ns = 1000000000ll / cap;
         if (cap_ns > ns) return cap_ns;
@@ -1256,10 +1259,11 @@ void vka_floor_present(uint64_t dt_ns) {
 }
 static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b; return x < y ? -1 : x > y; }
 static int g_kg_host;   // KGSL host DCVS: only "highest" (1) or default governor (0)   // #506
-static int floor_auto(int top, uint64_t f) {
+static int floor_auto(int top, uint64_t f, int initial) {
     double gpb_gpu_ms(uint64_t f);   // GPU busy time for host-DCVS headroom check
     static int cur = -1; static uint64_t last_f, changed_f;
-    if (cur < 0 || cur > top) cur = top;
+    if (cur < 0) cur = initial;
+    if (cur > top) cur = top;
     if (f == last_f) return cur;
     last_f = f;
     uint64_t v[30], gv[30]; int n = 0, ng = 0;   // collect GPU busy alongside frame span
@@ -1456,10 +1460,42 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // end failed, and the floor could drop with a counted submission still on the GPU
 static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", 3) : -1; }
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
-// Mode 3: use completed GPU times only. Missing timestamps leave scaling to the governor.
+// Mode 3 uses a proportional floor on drivers that accept one. On host DCVS any
+// positive request means max clock, so use the binary policy with frame pacing and backoff.
 double gpb_gpu_ms(uint64_t f);
 static _Atomic int g_demand;
+// A slow 60 fps game must never qualify by missing deadlines. Require two seconds
+// of 30 fps requests, and abandon the longer budget on the first interval change.
+static _Atomic unsigned g_requested_30;
+void vka_floor_request(double period_s) {
+    if (!(period_s >= 0.0326 && period_s <= 0.034)) {
+        atomic_store(&g_requested_30, 0);
+    } else if (atomic_load(&g_requested_30) < 60) {
+        atomic_fetch_add(&g_requested_30, 1);
+    }
+}
+static int floor_stable_30(void) {
+    if (atomic_load(&g_requested_30) < 60 || floor_cap() > 0) return 0;
+    double override_ms = VKA_ENVF("DM_VK_GPU_FLOOR_PERIOD", 0.0);
+    if (override_ms >= 4 && override_ms <= 200) return 0;
+    // Check actual game presents as well. Allow vsync jitter but recover quickly
+    // when the last eight frames slip below 28.6 fps.
+    uint32_t end = atomic_load_explicit(&g_fpres_n, memory_order_relaxed);
+    if (end < 8) return 0;
+    uint64_t total = 0;
+    for (unsigned i = 1; i <= 8; i++)
+        total += atomic_load_explicit(&g_fpres[(end - i) % FPRES], memory_order_relaxed);
+    return total >= 8 * 31000000ull && total <= 8 * 35000000ull;
+}
 static void floor_demand(int top, uint64_t f) {
+    if (top <= 0) {
+        atomic_store(&g_demand, 0);
+        return;
+    }
+    if (!V.perf_hint && g_kg_host) {
+        atomic_store(&g_demand, floor_auto(top, f, 0));
+        return;
+    }
     static uint64_t last_f;
     int was = atomic_load(&g_demand);
     if (f == last_f) {
@@ -1472,21 +1508,22 @@ static void floor_demand(int top, uint64_t f) {
         double ms = gpb_gpu_ms(g);
         if (ms > 0) v[n++] = (uint64_t)(ms * 1e6);
     }
-    int cur = 0;
-    if (n < 20 || top <= 0) {
+    if (n < 20) {
         atomic_store(&g_demand, 0);
         return;
     }
-    if (n >= 20) {
-        qsort(v, n, sizeof *v, cmp_u64);
-        double load = (double)v[n * 9 / 10] / vka_floor_period_ns();
-        // Scale proportionally on GMU DCVS too. Hardware selects the actual clock within this requested floor.
-        int target = load >= 0.90 ? 100 : load <= 0.35 ? 0 : (int)((load - 0.35) * 100 / 0.55 + 0.5);
-        cur = target;
-        if (cur > was + 8) cur = was + 8;
-        if (cur < was - 2) cur = was - 2;
-        if (cur > top) cur = top;
-    }
+    qsort(v, n, sizeof *v, cmp_u64);
+    static int relaxed;
+    int was_relaxed = relaxed;
+    relaxed = floor_stable_30();
+    int64_t budget = relaxed ? 33333333 : vka_floor_period_ns();
+    double load = (double)v[n * 9 / 10] / budget;
+    int cur = load >= 0.90 ? 100 : load <= 0.35 ? 0 : (int)((load - 0.35) * 100 / 0.55 + 0.5);
+    // Release gradually. Restore the normal target immediately on a missed
+    // cadence or faster request, and skip the ramp when near the deadline.
+    if (cur > was + 8 && !(was_relaxed && (!relaxed || load >= 0.90))) cur = was + 8;
+    if (cur < was - 2) cur = was - 2;
+    if (cur > top) cur = top;
     g_floor_frames[cur / 25]++;
     if (cur == was) return;
     atomic_store(&g_demand, cur);
@@ -1517,7 +1554,7 @@ void vka_gpu_floor(void) {
         if (V.perf_hint) { floor_set_(atomic_load(&g_demand), 0, 0); return; }
         s = atomic_load(&g_demand);
     } else {
-        if (mode == 1) s = floor_auto(s, f);
+        if (mode == 1) s = floor_auto(s, f, s);
         static uint64_t sent_f;   // the KGSL rule again every 30 frames (it is lost when the GMU registers the context again)
         int again = !V.perf_hint && (f >= sent_f + 30 || f < sent_f);
         if (again) sent_f = f;

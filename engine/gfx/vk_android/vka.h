@@ -108,6 +108,7 @@ static inline double vka_env_opt_c(vka_envc *c, const char *key, const char *opt
                                                                                                                          : vka_env_opt_slow(c, key, opt, def);
 }
 #define VKA_ENV_OPT(key, opt, def) ({ static vka_envc c_; vka_env_opt_c(&c_, key, opt, def); })
+void vka_floor_request(double period_s);   // requested game period, before frame generation
 void vka_floor_span(uint64_t frame, uint64_t ns);   // vka_exec.c: a submission of frame ended ns after the frame began (the adaptive floor)
 void vka_floor_stats(char *b, size_t n);
 void vka_floor_commit(int counted);   // DM_VK_GPU_FLOOR_AUTO=2: a submission counted by vka_floor_tail_add handed to the queue / done

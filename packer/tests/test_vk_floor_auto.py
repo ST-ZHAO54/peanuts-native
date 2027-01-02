@@ -53,7 +53,7 @@ static void feed_frames(uint64_t from, uint64_t to, double span_ms, double gpu_m
     for (uint64_t f = from; f <= to; f++) {
         if (f > 3) vka_floor_span(f - 3, (uint64_t)(span_ms * 1e6));
         if (pres_ms > 0) vka_floor_present((uint64_t)(pres_ms * 1e6));
-        *last_floor = floor_auto(100, f);
+        *last_floor = floor_auto(100, f, 100);
     }
 }
 
@@ -81,16 +81,67 @@ int main(int argc, char **argv) {
         g_gpu_ms = 10;
         for (int f = 112; f <= 180; f++) floor_demand(100, f);
         assert(g_demand == 0);
+    } else if (!strcmp(sc, "game_owned_30")) {
+        g_kg_host = 0;
+        g_lim = 0;
+        g_gpu_ms = 12.1;
+        for (int f = 1; f <= 100; f++) {
+            vka_floor_request(1.0 / 60);
+            vka_floor_present(33333333);
+            floor_demand(100, f);
+        }
+        assert(g_demand == 68);  // missed 60 fps, not a 30 fps request
+        for (int f = 101; f <= 200; f++) {
+            vka_floor_request(1.0 / 30);
+            vka_floor_present(33333333);
+            floor_demand(100, f);
+            if (f == 159) assert(g_demand == 68);
+            if (f == 160) assert(g_demand == 66);
+        }
+        assert(g_demand == 2);
+        vka_floor_present(50000000);
+        floor_demand(100, 201);
+        assert(g_demand == 68);
+        for (int f = 202; f <= 250; f++) {
+            vka_floor_present(33333333);
+            floor_demand(100, f);
+        }
+        assert(g_demand == 2);
+        g_lim = 60;
+        assert(!floor_stable_30());
+        g_lim = 0;
+        setenv("DM_VK_GPU_FLOOR_PERIOD", "20", 1);
+        assert(!floor_stable_30());
+        unsetenv("DM_VK_GPU_FLOOR_PERIOD");
+        vka_floor_request(1.0 / 60);
+        floor_demand(100, 251);
+        assert(g_demand == 68);
     } else if (!strcmp(sc, "binary_demand")) {
         assert(floor_mode() == 3);
+        floor_demand(100, 1);
+        assert(g_demand == 0);
+        // At 60 fps the GPU has headroom, even with CPU recording overlapping its work.
+        for (uint64_t f = 4; f <= 100; f++) {
+            vka_floor_span(f - 3, 17500000);
+            vka_floor_present(16600000);
+            floor_demand(100, f);
+        }
+        assert(g_demand == 0);
         g_gpu_ms = 17;
-        for (int f = 1; f <= 60; f++) floor_demand(100, f);
+        for (uint64_t f = 101; f <= 160; f++) {
+            vka_floor_span(f - 3, 20000000);
+            vka_floor_present(20000000);
+            floor_demand(100, f);
+        }
         assert(g_demand == 100);
         g_gpu_ms = 10;
-        floor_demand(100, 61);
-        assert(g_demand == 98);
-        g_gpu_ms = -1;
-        for (int f = 62; f <= 120; f++) floor_demand(100, f);
+        for (uint64_t f = 161; f <= 500; f++) {
+            vka_floor_span(f - 3, 17500000);
+            vka_floor_present(16600000);
+            floor_demand(100, f);
+        }
+        assert(g_demand == 0);
+        floor_demand(0, 500);
         assert(g_demand == 0);
     } else if (!strcmp(sc, "latch_recovery")) {
         // 1. TotK 60 fps: load spike at startup latches 100%, then steady CPU-overlapped 60 fps drops to 0%.
@@ -255,7 +306,7 @@ int main(int argc, char **argv) {
 }
 '''
         scenarios = [
-            'demand', 'binary_demand',
+            'demand', 'binary_demand', 'game_owned_30',
             'latch_recovery',
             'cpu_overlap_no_false_boost',
             'genuine_fps_miss_boosts',
